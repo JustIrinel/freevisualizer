@@ -17,7 +17,7 @@ export const KINDS = {
   fog: tr('Mașină de fum'),
 };
 
-export const MOVING_STYLES = { spot: 'Spot', beam: 'Beam', wash: 'Wash', intimidator: 'Spot – Chauvet Intimidator' };
+export const MOVING_STYLES = { spot: 'Spot', beam: 'Beam', wash: 'Wash', intimidator: 'Spot – Chauvet Intimidator', beye: tr('B-Eye (7 lentile care se rotesc)') };
 
 // type -> [label, group]
 export const CHANNEL_TYPES = {
@@ -42,6 +42,7 @@ export const CHANNEL_TYPES = {
   panFine: ['Pan fine', tr('Mișcare')],
   tilt: ['Tilt', tr('Mișcare')],
   tiltFine: ['Tilt fine', tr('Mișcare')],
+  ptSpeed: [tr('Viteză pan/tilt'), tr('Mișcare')],
   gobo: [tr('Gobo (roata 1)'), tr('Fascicul')],
   goboRot: [tr('Rotație gobo (roata 1)'), tr('Fascicul')],
   gobo2: [tr('Gobo (roata 2)'), tr('Fascicul')],
@@ -52,6 +53,8 @@ export const CHANNEL_TYPES = {
   prism2Rot: [tr('Rotație prismă 2'), tr('Fascicul')],
   frost: ['Frost', tr('Fascicul')],
   zoom: ['Zoom', tr('Fascicul')],
+  focus: ['Focus', tr('Fascicul')],
+  lensRot: [tr('Rotație lentile'), tr('Fascicul')],
   fog: [tr('Fum (output)'), tr('Efecte')],
   sparkHeight: [tr('Scântei – înălțime'), tr('Efecte')],
   sparkFire: [tr('Scântei – declanșare'), tr('Efecte')],

@@ -62,12 +62,22 @@ const HEAD_FLAGS = [1, 0, 0, 0, 1, 0, 0, 0, 0, 0];
 // SoundSwitch attribute types seen in projects.
 const TYPE = {
   1: 'dimmer', 2: 'colorWheel', 3: 'pan', 4: 'tilt', 7: 'prism', 8: 'gobo',
-  14: 'red', 15: 'green', 16: 'blue', 87: 'white', 41: 'strobe', 60: 'fog',
+  14: 'red', 15: 'green', 16: 'blue', 87: 'white', 41: 'strobe', 60: 'fog', 17: 'ptSpeed',
 };
 // 26 = "Gobo Rotation" in SoundSwitch projects (ranges are not stored).
 const ROTATION_TYPE = 26;
-// Types that are known to have no visual effect (speed, reset, programs…).
-const NO_VISUAL = new Set([17, 20, 82, 83, 84, 88]);
+// Types with no visual effect (reset, programs…). 82–88 and 256+ are also the ids SoundSwitch gives
+// to "custom" attributes, so their name is checked first (e.g. "Gobo 2", "Prisma", "Atomizare").
+const NO_VISUAL = new Set([20, 82, 83, 84, 85, 86, 88]);
+const CUSTOM_BY_NAME = [
+  [/(pan.?tilt|xy|p\/t)\s*speed|^speed$/i, 'ptSpeed'], [/^gobo\s*2$/i, 'gobo2'], [/gobo.*rot/i, 'goboRot'],
+  [/(prism|prisma).*rot|rot.*(prism|prisma)/i, 'prismRot'], [/^prism|^prisma/i, 'prism'], [/frost|atomiz/i, 'frost'],
+  [/^focus$/i, 'focus'], [/^zoom$/i, 'zoom'],
+];
+function customType(name) {
+  for (const [re, t] of CUSTOM_BY_NAME) if (re.test(name.trim())) return t;
+  return null;
+}
 // SoundSwitch does not store the rotation ranges: common layout (0–7 stop, CW, CCW).
 const SS_ROTATION = [{ from: 0, to: 7, stop: true }, { from: 8, to: 127, rotate: 1 }, { from: 128, to: 247, rotate: -1 }, { from: 248, to: 255, stop: true }];
 const FINE = { dimmer: 'dimmerFine', pan: 'panFine', tilt: 'tiltFine' };
@@ -77,19 +87,124 @@ function intimidator250Gobos() {
   const out = [];
   for (let g = 0; g < 8; g++) out.push({ from: g * 8, to: g * 8 + 7, gobo: g });
   for (let g = 7; g >= 1; g--) out.push({ from: 64 + (7 - g) * 8, to: 71 + (7 - g) * 8, gobo: g, shake: true });
-  out.push({ from: 120, to: 127, gobo: 0 }, { from: 128, to: 191, gobo: 1, rotate: true }, { from: 192, to: 255, gobo: 1, rotate: true });
+  out.push({ from: 120, to: 127, gobo: 0 }, { from: 128, to: 191, gobo: 1, rotate: true }, { from: 192, to: 255, gobo: 1, rotate: true, dir: -1 });
   return out;
 }
+
+const ch = (type, label, extra) => ({ type, label, ...(extra || {}) });
+
+// 200 W 3-in-1 (beam / spot / wash) moving head, 18 channels, from its manual. The SoundSwitch
+// definition in the project names channel 16 (zoom) "Auto Play" and 17 "Auto Run"; the fixture
+// reads channel 16 as zoom, so the visualizer does too.
+// Colour wheel slots are not in the manual: the usual wheel of these heads (white first).
+export const SPOT200_WHEEL = ['#ffffff', '#ff0000', '#ff8000', '#ffff00', '#00ff00', '#0050ff', '#00c8ff', '#ff00c0'];
+function spot200Channels() {
+  // Fixed wheel: fig. 1 = open (large round hole), 2 = middle hole, 3 = small hole, 4–11 patterns.
+  const fixed = [];
+  for (let f = 0; f < 11; f++) fixed.push({ from: f * 5, to: f * 5 + 4, gobo: f });
+  for (let f = 1; f < 11; f++) fixed.push({ from: 55 + (f - 1) * 10, to: 64 + (f - 1) * 10, gobo: f, shake: true });
+  fixed.push({ from: 155, to: 202, gobo: 1, rotate: true }, { from: 203, to: 206, gobo: 0 }, { from: 207, to: 255, gobo: 1, rotate: true, dir: -1 });
+  // Rotating wheel: open, patterns 1–7, jitter, scroll.
+  const rot = [{ from: 0, to: 9, gobo: 0 }];
+  for (let g = 1; g <= 7; g++) rot.push({ from: g * 10, to: g * 10 + 9, gobo: g });
+  rot.push({ from: 80, to: 89, gobo: 0 });
+  for (let g = 1; g <= 7; g++) rot.push({ from: 80 + g * 10, to: 89 + g * 10, gobo: g, shake: true });
+  rot.push({ from: 160, to: 205, gobo: 1, rotate: true }, { from: 206, to: 210, gobo: 0 }, { from: 211, to: 255, gobo: 1, rotate: true, dir: -1 });
+  return [
+    ch('pan', 'Pan'), ch('panFine', 'Pan fine'), ch('tilt', 'Tilt'), ch('tiltFine', 'Tilt fine'),
+    ch('ptSpeed', 'Pan/Tilt Speed'),
+    ch('dimmer', 'Intensity'),
+    ch('strobe', 'Strobe', { ranges: [
+      { from: 0, to: 3, mode: 'open' },
+      { from: 4, to: 100, mode: 'strobe', hzFrom: 1, hzTo: 20 },
+      { from: 101, to: 150, mode: 'pulse', hzFrom: 1, hzTo: 10 },
+      { from: 151, to: 200, mode: 'strobe', hzFrom: 1, hzTo: 20 },
+      { from: 201, to: 250, mode: 'random', hzFrom: 1, hzTo: 20 },
+      { from: 251, to: 255, mode: 'open' },
+    ] }),
+    ch('colorWheel', 'Color', { wheel: SPOT200_WHEEL.slice(), ranges: [
+      { from: 0, to: 199, linear: true },
+      { from: 200, to: 225, mode: 'rotate', dir: 1 },
+      { from: 226, to: 229, color: '#ffffff' },
+      { from: 230, to: 255, mode: 'rotate', dir: -1 },
+    ] }),
+    ch('gobo2', 'Gobo', { ranges: fixed }),
+    ch('gobo', 'Gobo 2', { ranges: rot }),
+    ch('goboRot', 'Gobo Rotation', { ranges: [
+      { from: 0, to: 127, index: true },
+      { from: 128, to: 190, rotate: 1 },
+      { from: 191, to: 192, stop: true },
+      { from: 193, to: 255, rotate: -1 },
+    ] }),
+    ch('prism', 'Prisma', { ranges: [{ from: 0, to: 127, prism: 0 }, { from: 128, to: 255, prism: 8 }] }),
+    ch('prismRot', 'Rotatie Prisma', { ranges: [
+      { from: 0, to: 127, index: true, angleTo: 90 },
+      { from: 128, to: 191, rotate: 1 },
+      { from: 192, to: 255, rotate: -1 },
+    ] }),
+    ch('frost', 'Atomizare', { ranges: [{ from: 0, to: 127, frost: 0 }, { from: 128, to: 255, frost: 1 }] }),
+    ch('focus', 'FOcus'),
+    ch('zoom', 'Auto Play (zoom)'),
+    ch('none', tr('Macro (auto focus / auto / sunet)')),
+    ch('none', 'Reset'),
+  ];
+}
+
+// B-Eye "870-1 230-7 Small Bee Eyes with Auxiliary", 58-channel mode, from its manual:
+// 7 RGBW beads behind lenses that turn together, a foreground colour for all of them,
+// each bead on its own, and an RGB auxiliary ring with its own dimmer and strobe.
+function beyeChannels() {
+  const out = [
+    ch('pan', 'X'), ch('panFine', 'X fine'), ch('tilt', 'Y'), ch('tiltFine', 'Y fine'),
+    ch('ptSpeed', 'XY Speed'),
+    ch('zoom', 'Focus / Zoom'),
+    ch('lensRot', 'Rotation', { ranges: [
+      { from: 0, to: 127, index: true },
+      { from: 128, to: 191, rotate: 1 },
+      { from: 192, to: 255, rotate: -1 },
+    ] }),
+    ch('dimmer', 'Dimmer'),
+    ch('strobe', 'Strobe', { ranges: [{ from: 0, to: 9, mode: 'open' }, { from: 10, to: 255, mode: 'strobe', hzFrom: 1, hzTo: 30 }] }),
+    ch('red', tr('Prim-plan')), ch('green', tr('Prim-plan')), ch('blue', tr('Prim-plan')), ch('white', tr('Prim-plan')),
+    ch('none', tr('Temperatură culoare')),
+    ch('none', tr('Efect (program intern)')),
+    ch('none', tr('Viteză efect')),
+    ch('none', tr('Fundal – roșu')), ch('none', tr('Fundal – verde')), ch('none', tr('Fundal – albastru')), ch('none', tr('Fundal – alb')),
+    ch('none', 'Reset'),
+  ];
+  for (let b = 0; b < 7; b++) for (const t of ['red', 'green', 'blue', 'white']) out.push(ch(t, tr('Bila {n}', { n: b + 1 }), { pixel: b }));
+  out.push(
+    ch('dimmer', tr('Lumină auxiliară'), { pixel: 7 }),
+    ch('strobe', tr('Lumină auxiliară'), { pixel: 7, ranges: [{ from: 0, to: 9, mode: 'open' }, { from: 10, to: 255, mode: 'strobe', hzFrom: 1, hzTo: 30 }] }),
+    ch('red', tr('Lumină auxiliară'), { pixel: 7 }), ch('green', tr('Lumină auxiliară'), { pixel: 7 }), ch('blue', tr('Lumină auxiliară'), { pixel: 7 }),
+    ch('none', tr('Mod lumină auxiliară')), ch('none', tr('Viteză lumină auxiliară')),
+    ch('none', tr('Culoare fundal')), ch('none', tr('Lumină fundal')),
+  );
+  return out;
+}
+
+const INTIMIDATOR_GOBOS = [null, 1, 2, 3, 4, 5, 6, 7].map((n) => (n ? `/textures/gobos/intimidator-250/gobo${n}.png` : null));
 
 // SoundSwitch definitions keep no ranges for gobo / prism, and some leave channels out.
 // Fixtures of this rig whose real layout is known (manual + the values of the user's
 // SoundSwitch presets, e.g. gobos at 10, 17, 24, 34, 41, 52, 62, prism at 72 / 141 / 183).
 // look: how the fixture is drawn (fixtures3d.js styles, built-in 3D models in public/models).
+// profile: real data (beam / field angle, pan / tilt range, lux at 2 m, motor timing:
+//   seconds for the full pan / tilt range at full speed).
+// channels: { count: () => channels } replaces SoundSwitch's channel list for that mode.
 const KNOWN = [
   {
     match: /^chauvet\|intimidator spot led 250$/i,
     look: { style: 'intimidator' },
-    ranges: { gobo: intimidator250Gobos, prism: () => [{ from: 0, to: 15, prism: 0 }, { from: 16, to: 255, prism: 3 }] },
+    profile: { beamAngle: [17, 17], fieldAngle: [22, 22], panRange: 540, tiltRange: 270, lux2m: 5970, motion: { pan: 2.6, tilt: 1.5 }, gobos: [INTIMIDATOR_GOBOS] },
+    ranges: {
+      gobo: intimidator250Gobos,
+      prism: () => [{ from: 0, to: 15, prism: 0 }, { from: 16, to: 255, prism: 3 }],
+      // No stop: 0–119 CW slow → fast, 120–231 CCW slow → fast, 232–255 back and forth.
+      goboRot: () => [{ from: 0, to: 119, rotate: 1, speedFrom: 0 }, { from: 120, to: 231, rotate: -1, speedFrom: 0 }, { from: 232, to: 255, swing: true }],
+      // After the 17 colour slots: rainbow scroll CW (fast → slow) and CCW (slow → fast).
+      colorWheel: (slots) => [...slots.filter((x) => x.to < 128), { from: 128, to: 191, mode: 'rotate', dir: 1, fastToSlow: true }, { from: 192, to: 255, mode: 'rotate', dir: -1 }],
+    },
   },
   {
     // UKing 7-ch pars: ch 5 is strobe (0–10 off). SoundSwitch's definition leaves it out,
@@ -101,6 +216,8 @@ const KNOWN = [
   {
     match: /^beamz\|panther 60\b/i,
     look: { style: 'beam', model: { type: 'builtin', file: 'panther-60.glb', height: 0.29 } },
+    profile: { beamAngle: [4, 4], fieldAngle: [9, 9], panRange: 540, tiltRange: 220, motion: { pan: 2.2, tilt: 1.2 } },
+    ranges: { strobe: () => [{ from: 0, to: 0, mode: 'open' }, { from: 1, to: 255, mode: 'strobe', hzFrom: 0.5, hzTo: 10 }] },
   },
   {
     match: /\|7 vintage lights\b/i,
@@ -110,8 +227,23 @@ const KNOWN = [
     match: /^(american dj|adj)\|entour faze\b/i,
     look: { style: 'entour' },
   },
+  {
+    match: /\|200w spot led moving head irinel$/i,
+    look: { style: 'spot' },
+    profile: {
+      beamAngle: [4, 24], panRange: 540, tiltRange: 240, motion: { pan: 3.2, tilt: 1.9 },
+      gobos: [[], [null, '/textures/gobos/spot-200w/aperture-medium.png', '/textures/gobos/spot-200w/aperture-small.png']],
+    },
+    channels: { 18: spot200Channels },
+  },
+  {
+    match: /\|870-1 230-7 small bee eyes\b/i,
+    look: { style: 'beye' },
+    profile: { beamAngle: [4, 40], panRange: 540, tiltRange: 240, motion: { pan: 3, tilt: 1.8 }, pixelsAddMaster: 7, independentPixels: [7] },
+    channels: { 58: beyeChannels },
+  },
 ];
-const knownOf = (def) => KNOWN.find((k) => k.match.test(`${def.manufacturer}|${def.name}`.trim())) || {};
+const knownOf = (def) => KNOWN.find((k) => k.match.test(`${String(def.manufacturer).trim()}|${String(def.name).trim()}`)) || {};
 
 /**
  * Look of DJ Matei's real fixtures by manufacturer + model name (also used for
@@ -475,7 +607,7 @@ function strobeRanges(ranges) {
 function convertAttribute(a, def) {
   let type = TYPE[a.type];
   if (a.type === ROTATION_TYPE) type = /prism/i.test(a.name) ? 'prismRot' : 'goboRot';
-  if (!type) type = NO_VISUAL.has(a.type) ? 'none' : typeByName(a.name);
+  if (!type) type = customType(a.name) || (NO_VISUAL.has(a.type) || a.type >= 256 ? 'none' : typeByName(a.name));
   const out = { type, label: a.name };
   if (type === 'strobe') out.ranges = strobeRanges(a.ranges);
   if (type === 'colorWheel') {
@@ -486,8 +618,9 @@ function convertAttribute(a, def) {
   if (type === 'gobo') out.ranges = goboRanges(8);
   if (type === 'prism') out.ranges = [{ from: 0, to: 127, prism: 0 }, { from: 128, to: 255, prism: 3 }];
   if (type === 'goboRot' || type === 'prismRot') out.ranges = SS_ROTATION.map((r) => ({ ...r }));
+  if (type === 'frost') out.ranges = [{ from: 0, to: 127, frost: 0 }, { from: 128, to: 255, frost: 1 }];
   const known = knownOf(def).ranges;
-  if (known && known[type]) out.ranges = known[type]();
+  if (known && known[type]) out.ranges = known[type](out.ranges || []);
   return out;
 }
 
@@ -498,23 +631,41 @@ export function ssProfile(def, modeIndex) {
   const channels = [];
   const colorCells = mode.cells.filter((c) => c.attrs.some((a) => COLOR_TYPES.has(TYPE[a.type] || typeByName(a.name))));
   const pixelOf = new Map(colorCells.length > 1 ? colorCells.map((c, i) => [c, i]) : []);
+  // Cells like "Amb 3" holding one intensity attribute are the 3rd head's amber / warm LED
+  // (7 Vintage lights v3: RGB cells "Head n" + "Amb n" cells typed as dimmers).
+  const headOf = (cell, a) => {
+    if (pixelOf.has(cell) || TYPE[a.type] !== 'dimmer') return null;
+    const m = /^(amb(?:er)?|w(?:hite)?|ww|warm ?white)\s*(\d+)$/i.exec(cell.name.trim());
+    const n = m ? Number(m[2]) : 0;
+    if (!n || n > colorCells.length) return null;
+    return { pixel: n - 1, type: /^amb/i.test(m[1]) ? 'amber' : /warm|ww/i.test(m[1]) ? 'warmWhite' : 'white' };
+  };
   for (const cell of mode.cells) {
     for (const a of cell.attrs) {
       const conv = convertAttribute(a, def);
       if (pixelOf.has(cell)) conv.pixel = pixelOf.get(cell);
+      const head = headOf(cell, a);
+      if (head) { conv.type = head.type; conv.pixel = head.pixel; }
       channels[a.offset] = conv;
       if (a.bytes >= 2 && a.fine !== a.offset) {
         channels[a.fine] = { type: FINE[conv.type] || 'none', label: `${a.name} fine`, ...(pixelOf.has(cell) ? { pixel: pixelOf.get(cell) } : {}) };
       }
     }
   }
-  const count = Math.max(channels.length, mode.channelCount || 0);
-  const missing = (knownOf(def).missing || {})[count] || {};
+  const known = knownOf(def);
+  let count = Math.max(channels.length, mode.channelCount || 0);
+  const missing = (known.missing || {})[count] || {};
   for (let i = 0; i < count; i++) if (!channels[i]) channels[i] = missing[i] ? missing[i]() : { type: 'none', label: tr('Canal {n}', { n: i + 1 }) };
+  // Whole channel list from the fixture's manual (SoundSwitch's own definition is incomplete).
+  const full = (known.channels || {})[count];
+  if (full) {
+    channels.splice(0, channels.length, ...full());
+    count = channels.length;
+  }
 
   const has = (t) => channels.some((c) => c.type === t);
   const text = `${def.name} ${def.manufacturer}`;
-  const pixels = pixelOf.size;
+  const pixels = full ? channels.reduce((n, c) => (c.pixel != null ? Math.max(n, c.pixel + 1) : n), 0) : pixelOf.size;
   let kind = 'par';
   if (has('pan') || has('tilt')) kind = 'moving';
   else if (pixels === 7) kind = 'retro';
@@ -524,7 +675,7 @@ export function ssProfile(def, modeIndex) {
   else if (/blinder/i.test(text)) kind = 'blinder';
   // LED retro with RGB heads: its white is the warm "filament" LED, and LEDs have no tungsten lag.
   const ledRetro = kind === 'retro' && has('red');
-  if (ledRetro) for (const c of channels) if (c.type === 'white') c.type = 'warmWhite';
+  if (ledRetro) for (const c of channels) if (c.type === 'white' || (c.type === 'amber' && c.pixel != null)) c.type = 'warmWhite';
   let style;
   if (kind === 'moving') style = /beam/i.test(text) ? 'beam' : /wash/i.test(text) ? 'wash' : has('gobo') ? 'spot' : (has('red') || has('cyan')) ? 'wash' : 'spot';
   const beamAngle = kind === 'moving' ? { beam: [4, 4], spot: [15, 15], wash: [20, 20] }[style]
@@ -544,6 +695,7 @@ export function ssProfile(def, modeIndex) {
     panRange: 540,
     tiltRange: 270,
     channels,
+    ...(known.profile ? JSON.parse(JSON.stringify(known.profile)) : {}),
     ...knownLook(def.manufacturer, def.name),
   };
 }

@@ -191,7 +191,8 @@ function imageCell(file) {
   const index = a.next++;
   imageCells.set(file, (async () => {
     try {
-      const res = await fetch(`/api/models/${file}`);
+      // Built-in gobo images live under /textures; uploaded ones (GDTF) in the model store.
+      const res = await fetch(file.startsWith('/') ? file : `/api/models/${file}`);
       if (!res.ok) throw new Error(res.statusText);
       const bmp = await createImageBitmap(await res.blob());
       const [x, y] = cellOrigin(index);
@@ -236,17 +237,18 @@ const quadFragment = /* glsl */ `
   uniform vec4 uCell[2];
   uniform vec2 uRot[2];
   varying vec2 vUv;
-  float wheel(vec4 c, vec2 rot, vec2 v) {
-    if (c.w < 0.5) return 1.0;
+  // Colour glass gobos (dichroic) tint the light: the atlas is RGB.
+  vec3 wheel(vec4 c, vec2 rot, vec2 v) {
+    if (c.w < 0.5) return vec3(1.0);
     vec2 r = vec2(rot.x * v.x - rot.y * v.y, rot.y * v.x + rot.x * v.y);
     // Frost: a much blurrier mip level, fading towards the gobo's average light.
-    float g = texture2D(uAtlas, c.xy + (r * 0.5 + 0.5) * c.z, uFrost * 6.0).r;
-    return mix(g, 0.45, uFrost * 0.55);
+    vec3 g = texture2D(uAtlas, c.xy + (r * 0.5 + 0.5) * c.z, uFrost * 6.0).rgb;
+    return mix(g, vec3(0.45), uFrost * 0.55);
   }
   void main() {
     vec2 q = (vUv * 2.0 - 1.0) * uField;
     float soft = 0.025 + uFrost * 0.5;
-    float sum = 0.0;
+    vec3 sum = vec3(0.0);
     for (int k = 0; k < ${MAX_COPIES}; k++) {
       if (k >= uCount) break;
       vec2 v = (q - uCopies[k].xy) / uBeam;
@@ -257,7 +259,7 @@ const quadFragment = /* glsl */ `
       ap *= 1.0 - 0.25 * r * r * (1.0 - uFrost);
       sum += uCopies[k].z * ap * wheel(uCell[0], uRot[0], v) * wheel(uCell[1], uRot[1], v);
     }
-    gl_FragColor = vec4(vec3(min(sum, 1.0)), 1.0);
+    gl_FragColor = vec4(min(sum, vec3(1.0)), 1.0);
   }
 `;
 

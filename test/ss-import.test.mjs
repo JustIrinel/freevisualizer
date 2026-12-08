@@ -40,7 +40,7 @@ test('SoundSwitch profiles: channel types, wheel colours, strobe ranges, pixels'
   assert.strictEqual(panther.kind, 'moving');
   assert.strictEqual(panther.style, 'beam');
   assert.deepStrictEqual(panther.channels.slice(0, 11).map((c) => c.type),
-    ['pan', 'tilt', 'panFine', 'tiltFine', 'none', 'dimmer', 'red', 'green', 'blue', 'white', 'strobe']);
+    ['pan', 'tilt', 'panFine', 'tiltFine', 'ptSpeed', 'dimmer', 'red', 'green', 'blue', 'white', 'strobe']);
   const s = computeState(normalizeProfile(panther), dmx([0, 0, 0, 0, 0, 255, 255, 0, 0, 0, 0]), 1, createRuntime(), 0.016, 0);
   assert.ok(s.intensity > 0.99);
   assert.deepStrictEqual(s.color, [1, 0, 0]);
@@ -101,5 +101,6 @@ test('SoundSwitch "Gobo Rotation" (type 26) becomes a gobo rotation channel', ()
   const rot = spot.channels.find((c) => c.label === 'Gobo Rotation');
   assert.ok(rot);
   assert.strictEqual(rot.type, 'goboRot');
-  assert.ok(rot.ranges[0].stop && rot.ranges.some((r) => r.rotate === -1));
+  // Intimidator manual: no stop, 0–119 CW slow → fast, 120–231 CCW slow → fast, 232–255 back and forth.
+  assert.deepStrictEqual(rot.ranges.map((r) => [r.from, r.to, r.rotate ?? (r.swing ? 'swing' : null)]), [[0, 119, 1], [120, 231, -1], [232, 255, 'swing']]);
 });

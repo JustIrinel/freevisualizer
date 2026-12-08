@@ -46,10 +46,14 @@ const SECOND = { gobo: 'gobo2', goboRot: 'gobo2Rot', prism: 'prism2', prismRot: 
 
 export function createRuntime() {
   return {
-    phase: 0, wheelPos: 0, goboRot: 0, flashUntil: 0, nextFlash: 0, shake: 0,
-    // Per gobo wheel and per prism: accumulated rotation (rad), shake phase, wheel scroll.
-    gobos: [{ angle: 0, shake: 0, scroll: 0 }, { angle: 0, shake: 0, scroll: 0 }],
+    phase: 0, wheelPos: 0, goboRot: 0, flashUntil: 0, nextFlash: 0, shake: 0, glow: 0,
+    // Per gobo wheel and per prism: accumulated rotation (rad), shake phase, wheel scroll / position.
+    gobos: [{ angle: 0, shake: 0, scroll: 0, pos: null }, { angle: 0, shake: 0, scroll: 0, pos: null }],
     prisms: [{ angle: 0 }, { angle: 0 }],
+    lens: { angle: 0 },
+    // Colour wheel position (in slots, null = not placed yet) and per-pixel strobe phases.
+    wheel: { pos: null, scroll: 0 },
+    pixelStrobe: [],
   };
 }
 
@@ -59,16 +63,19 @@ export const ROT_FAST = 6.5;
 const TAU = Math.PI * 2;
 
 /**
- * A rotation range → { index: angle } or { speed: rad/s (signed) } or null (stop).
- * { index: true, angleFrom?, angleTo? (deg) } | { rotate: ±1, fastToSlow? } | { stop: true }
+ * A rotation range → { index: angle } or { speed: rad/s (signed) } or { swing } or null (stop).
+ * { index: true, angleFrom?, angleTo? (deg) } | { rotate: ±1, fastToSlow?, speedFrom?, speedTo? (rad/s) }
+ * | { swing: true } (back and forth) | { stop: true }
  */
 export function rotationFromRange(r, v) {
   if (!r || r.stop) return null;
   if (r.index) return { index: (lerpRange(r, v, r.angleFrom ?? 0, r.angleTo ?? 360) * Math.PI) / 180 };
+  if (r.swing) return { swing: lerpRange(r, v, 0.6, 3) };
   if (typeof r.rotate === 'number' && r.rotate !== 0) {
     let k = (v - r.from) / Math.max(1, r.to - r.from);
     if (r.fastToSlow) k = 1 - k;
-    return { speed: Math.sign(r.rotate) * (ROT_SLOW + (ROT_FAST - ROT_SLOW) * k) };
+    const a = r.speedFrom ?? ROT_SLOW; const b = r.speedTo ?? ROT_FAST;
+    return { speed: Math.sign(r.rotate) * (a + (b - a) * k) };
   }
   return null;
 }
@@ -79,7 +86,14 @@ const SIMPLE_ROT = [{ from: 0, to: 7, stop: true }, { from: 8, to: 255, rotate: 
 function applyRotation(acc, rot, dt) {
   if (!rot) return;
   if (rot.index != null) acc.angle = rot.index;
-  else acc.angle = (acc.angle + rot.speed * dt) % (TAU * 64);
+  else if (rot.swing != null) {
+    // Turns one way then the other (≈ ±70°) around where it was.
+    acc.swingPhase = (acc.swingPhase || 0) + rot.swing * dt;
+    if (acc.swingBase == null) acc.swingBase = acc.angle;
+    acc.angle = acc.swingBase + Math.sin(acc.swingPhase) * 1.2;
+    return;
+  } else acc.angle = (acc.angle + rot.speed * dt) % (TAU * 64);
+  acc.swingBase = null;
 }
 
 function findRange(ranges, v) {
@@ -124,44 +138,124 @@ function normalize(rgb) {
   return { color: [rgb[0] / m, rgb[1] / m, rgb[2] / m], level: Math.min(1, m) };
 }
 
-function shutterFactor(channel, v, rt, dt, time) {
+/** Time the shutter is open from phase 0 to x (in periods), with an open fraction `duty` per period. */
+function openTime(x, duty) {
+  const k = Math.floor(x);
+  return k * duty + Math.min(x - k, duty);
+}
+
+/**
+ * Share of the frame the shutter is open (0…1). Strobes are integrated over the frame
+ * (dt), so a 25 Hz strobe seen at 60 fps flickers with the right average instead of
+ * aliasing into random on / off frames. acc = { phase, flashUntil, nextFlash }.
+ */
+export function shutterFactor(channel, v, acc, dt, time) {
   if (!channel) return 1;
   const r = findRange(channel.ranges, v);
   if (!r || r.mode === 'open') return 1;
   if (r.mode === 'closed') return 0;
   const hz = Math.max(0.1, lerpRange(r, v, r.hzFrom ?? 1, r.hzTo ?? 20));
   if (r.mode === 'random') {
-    if (time >= rt.nextFlash) {
-      rt.flashUntil = time + 0.035;
-      rt.nextFlash = time + (0.4 + Math.random() * 1.2) / hz;
+    const t0 = time - dt;
+    if (time >= acc.nextFlash) {
+      acc.flashUntil = Math.max(time - dt * 0.5, acc.nextFlash) + 0.035;
+      acc.nextFlash = time + (0.4 + Math.random() * 1.2) / hz;
     }
-    return time < rt.flashUntil ? 1 : 0;
+    if (dt <= 0) return time < acc.flashUntil ? 1 : 0;
+    const on = Math.max(0, Math.min(time, acc.flashUntil) - Math.max(t0, acc.flashUntil - 0.035));
+    return Math.min(1, on / dt);
   }
-  rt.phase = (rt.phase + dt * hz) % 1;
-  if (r.mode === 'pulse') return 1 - rt.phase;
+  const p0 = acc.phase || 0;
+  const p1 = p0 + dt * hz;
+  acc.phase = p1 % 1;
+  if (r.mode === 'pulse') return 1 - ((p0 + p1) / 2) % 1;
   // A flash lasts ~30 ms or ~35% of the period for slow rates.
   const duty = Math.min(0.5, Math.max(0.12, 0.03 * hz));
-  return rt.phase < duty ? 1 : 0;
+  if (p1 - p0 < 1e-9) return p0 % 1 < duty ? 1 : 0;
+  const f = (openTime(p1, duty) - openTime(p0, duty)) / (p1 - p0);
+  return Math.round(Math.min(1, Math.max(0, f)) * 1e6) / 1e6;
 }
 
-function wheelColor(channel, v, rt, dt) {
+// Mechanical wheels: one slot step takes about this long (s); the wheel goes the direct way.
+const WHEEL_STEP = 0.07;
+const GOBO_STEP = 0.09;
+
+/** Moves a wheel position towards target at `rate` slots/s; snaps on the first frame. */
+function travel(pos, target, rate, dt) {
+  if (pos == null || dt <= 0 || !(rate > 0)) return target;
+  const d = target - pos;
+  const step = rate * dt;
+  return Math.abs(d) <= step ? target : pos + Math.sign(d) * step;
+}
+
+/** Slots of a colour wheel channel in wheel order: explicit `wheel` list or the colour ranges. */
+function wheelSlots(channel) {
+  if (channel.__slots && channel.__slotsFor === channel.ranges) return channel.__slots;
+  const list = Array.isArray(channel.wheel) && channel.wheel.length
+    ? channel.wheel.slice()
+    : (channel.ranges || []).filter((x) => x.color).sort((a, b) => a.from - b.from).map((x) => x.color);
+  const slots = [];
+  for (const c of list) if (slots[slots.length - 1] !== c) slots.push(c);
+  Object.defineProperty(channel, '__slots', { value: slots, writable: true, configurable: true, enumerable: false });
+  Object.defineProperty(channel, '__slotsFor', { value: channel.ranges, writable: true, configurable: true, enumerable: false });
+  return slots;
+}
+
+/**
+ * Colour wheel → { rgb (mix seen in the light), split: { a, b, t } | null }.
+ * A slot is reached after the wheel has turned there (WHEEL_STEP per slot); in between, the
+ * beam is split in two colours. Ranges: { color, split? } | { linear: true } (continuous position
+ * over the wheel) | { mode: 'rotate', dir?, fastToSlow? } (scroll).
+ */
+function wheelColor(channel, v, acc, dt, wheelTime = WHEEL_STEP) {
   const r = findRange(channel.ranges, v);
   if (!r) return null;
+  const slots = wheelSlots(channel);
+  const n = slots.length;
+  if (r.color && r.split) {
+    const a = hexToRgb(r.color); const b = hexToRgb(r.split);
+    return { rgb: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2], split: { a, b, t: 0.5 } };
+  }
+  let target = null;
   if (r.color) {
-    if (r.split) {
-      const a = hexToRgb(r.color); const b = hexToRgb(r.split);
-      return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
-    }
-    return hexToRgb(r.color);
+    const k = slots.indexOf(r.color);
+    if (k < 0 || !n) return { rgb: hexToRgb(r.color), split: null };
+    target = k;
+  } else if (r.linear && n) {
+    target = Math.min(n - 1, Math.max(0, ((v - r.from) / Math.max(1, r.to - r.from)) * (n - 1)));
+  } else if (r.mode === 'rotate' && n) {
+    let k = (v - r.from) / Math.max(1, r.to - r.from);
+    if (r.fastToSlow) k = 1 - k;
+    const speed = (r.dir === -1 ? -1 : 1) * (0.3 + 3.7 * k);
+    const base = acc.pos ?? 0;
+    acc.pos = (((base + speed * dt) % n) + n) % n;
+    const i = Math.floor(acc.pos); const t = acc.pos - i;
+    return mixSlots(slots, i, (i + 1) % n, t);
   }
-  if (r.mode === 'rotate') {
-    const colors = channel.ranges.filter((x) => x.color && x.color !== '#000000');
-    if (!colors.length) return null;
-    const speed = lerpRange(r, v, 0.3, 4);
-    rt.wheelPos = (rt.wheelPos + dt * speed) % colors.length;
-    return hexToRgb(colors[Math.floor(rt.wheelPos)].color);
+  if (target == null) return null;
+  acc.pos = travel(acc.pos == null ? null : Math.min(n - 1, acc.pos), target, 1 / Math.max(0.005, wheelTime), dt);
+  const i = Math.floor(acc.pos + 1e-6); const t = acc.pos - i;
+  return mixSlots(slots, i, Math.min(n - 1, i + 1), t);
+}
+
+function mixSlots(slots, i, j, t) {
+  const a = hexToRgb(slots[i]);
+  if (t < 0.03 || i === j) return { rgb: a, split: null };
+  const b = hexToRgb(slots[j]);
+  if (t > 0.97) return { rgb: b, split: null };
+  return { rgb: [a[0] * (1 - t) + b[0] * t, a[1] * (1 - t) + b[1] * t, a[2] * (1 - t) + b[2] * t], split: { a, b, t } };
+}
+
+/** Additive RGB of a group's colour channels (no wheel, no normalisation). */
+function additiveRgb(group, read) {
+  let r = 0; let g = 0; let b = 0;
+  for (const [type, idx] of Object.entries(group.colors)) {
+    const mul = ADDITIVE[type];
+    if (!mul) continue;
+    const v = read(idx) / 255;
+    r += v * mul[0]; g += v * mul[1]; b += v * mul[2];
   }
-  return null;
+  return [r, g, b];
 }
 
 /**
@@ -176,26 +270,41 @@ export function computeState(profile, dmx, address, rt, dt, time, opts = {}) {
   const read = (idx) => (dmx && base + idx < 512 ? dmx[base + idx] : 0);
   const ch = (idx) => c.channels[idx];
   const m = c.master;
+  if (!rt.wheel) rt.wheel = { pos: null, scroll: 0 };
+  if (!rt.pixelStrobe) rt.pixelStrobe = [];
+  if (!rt.lens) rt.lens = { angle: 0 };
 
-  const shutter = m.strobe != null ? shutterFactor(ch(m.strobe), read(m.strobe), rt, dt, time) : 1;
-  const wheel = m.colorWheel != null ? wheelColor(ch(m.colorWheel), read(m.colorWheel), rt, dt) : null;
+  let shutter = m.strobe != null ? shutterFactor(ch(m.strobe), read(m.strobe), rt, dt, time) : 1;
+  // Xenon strobes glow for a moment after each flash; LEDs switch instantly.
+  if (profile.xenon) {
+    rt.glow = Math.max(shutter, (rt.glow || 0) * Math.exp(-Math.max(0, dt) / 0.04));
+    shutter = rt.glow;
+  }
+  const wheelOut = m.colorWheel != null ? wheelColor(ch(m.colorWheel), read(m.colorWheel), rt.wheel, dt, profile.wheelTime) : null;
+  const wheel = wheelOut ? wheelOut.rgb : null;
   let masterDim = 1;
   if (m.dimmer != null) masterDim = m.dimmerFine != null ? (read(m.dimmer) * 256 + read(m.dimmerFine)) / 65535 : read(m.dimmer) / 255;
 
   const master = mixColor(m, read, c.defaultColor, wheel);
   const mn = normalize(master.rgb);
-  // Without a dimmer channel, the color level itself acts as the dimmer.
-  // Without a dimmer channel the color level acts as the dimmer; a fixture with
-  // no color mixing at all (wheel-only, white strobe) is considered "lamp on".
-  const level = master.additive ? mn.level : 1;
+  // Without a dimmer channel the colour level acts as the dimmer. A fixture with no colour
+  // mixing (wheel-only, white strobe) is "lamp on", dimmed by what its wheel / CMY let through
+  // (a black slot or full CMY is dark, not white).
+  const level = mn.level;
   const intensity = (m.dimmer != null ? masterDim : 1) * level * shutter;
   const state = {
-    color: mn.level > 0 ? mn.color : master.additive ? [0, 0, 0] : c.defaultColor,
+    color: mn.level > 0 ? mn.color : master.additive || wheel ? [0, 0, 0] : c.defaultColor,
+    colorSplit: wheelOut && wheelOut.split && level > 0 ? wheelOut.split : null,
     intensity: Math.max(0, Math.min(1, intensity)),
     shutter,
     pan: 0,
     tilt: 0,
+    // Share of the fixture's top pan / tilt speed (P/T speed channel).
+    ptSpeed: 1,
     beamAngle: profile.beamAngle ? profile.beamAngle[0] : 25,
+    zoom: 0,
+    focus: 0.5,
+    lensRot: 0,
     gobo: 0,
     goboRotation: 0,
     prism: 0,
@@ -211,32 +320,48 @@ export function computeState(profile, dmx, address, rt, dt, time, opts = {}) {
 
   // Pixels (bars, blinders, multi-cell fixtures)
   if ((profile.pixels || 1) > 1 || c.hasPixelColor || c.hasPixelDimmer) {
-    state.pixels = c.pixels.map((p) => {
+    // B-Eye: the "foreground" colour lights every bead, each bead's own colour adds to it.
+    const addMaster = profile.pixelsAddMaster || 0;
+    const fg = addMaster ? additiveRgb(m, read) : null;
+    const independent = new Set(profile.independentPixels || []);
+    state.pixels = c.pixels.map((p, i) => {
+      const own = independent.has(i);
       const hasColor = Object.keys(p.colors).length > 0;
-      const mix = hasColor ? mixColor(p, read, c.defaultColor, wheel) : master;
+      let mix = hasColor ? mixColor(p, read, c.defaultColor, own ? null : wheel) : master;
+      if (fg && i < addMaster) {
+        const rgb = [mix.rgb[0] + fg[0], mix.rgb[1] + fg[1], mix.rgb[2] + fg[2]];
+        mix = { rgb, additive: true };
+      }
       const pn = normalize(mix.rgb);
       const pDim = p.dimmer != null ? read(p.dimmer) / 255 : 1;
-      let level = mix.additive ? pn.level : 1;
-      if (!mix.additive && p.dimmer == null && m.dimmer == null) level = 0; // nothing drives it
+      let pShutter = own ? 1 : shutter;
+      if (p.strobe != null) {
+        rt.pixelStrobe[i] ||= { phase: 0, flashUntil: 0, nextFlash: 0 };
+        pShutter *= shutterFactor(ch(p.strobe), read(p.strobe), rt.pixelStrobe[i], dt, time);
+      }
+      const dim = own ? pDim : pDim * masterDim;
+      let lvl = mix.additive ? pn.level : 1;
+      if (!mix.additive && p.dimmer == null && m.dimmer == null) lvl = 0; // nothing drives it
       const out = {
         color: pn.level > 0 ? pn.color : mix.additive ? [0, 0, 0] : c.defaultColor,
-        intensity: Math.max(0, Math.min(1, level * pDim * masterDim * shutter)),
+        intensity: Math.max(0, Math.min(1, lvl * dim * pShutter)),
       };
       // RGB + warm white heads (LED retros): the 3D model lights the RGB ring and the
       // warm "filament" separately.
       if (p.colors.warmWhite != null && (p.colors.red != null || p.colors.green != null || p.colors.blue != null)) {
-        const f = pDim * masterDim * shutter;
+        const f = dim * pShutter;
         const lv = (t) => (p.colors[t] != null ? (read(p.colors[t]) / 255) * f : 0);
         out.ww = lv('warmWhite');
         out.rgb = [lv('red'), lv('green'), lv('blue')];
       }
       return out;
     });
-    const max = state.pixels.reduce((a, p) => Math.max(a, p.intensity), 0);
+    const main = addMaster ? state.pixels.slice(0, addMaster) : state.pixels;
+    const max = main.reduce((a, p) => Math.max(a, p.intensity), 0);
     state.intensity = max;
     if (max > 0) {
       const avg = [0, 0, 0];
-      for (const p of state.pixels) { avg[0] += p.color[0] * p.intensity; avg[1] += p.color[1] * p.intensity; avg[2] += p.color[2] * p.intensity; }
+      for (const p of main) { avg[0] += p.color[0] * p.intensity; avg[1] += p.color[1] * p.intensity; avg[2] += p.color[2] * p.intensity; }
       state.color = normalize(avg).color;
     }
   }
@@ -249,12 +374,25 @@ export function computeState(profile, dmx, address, rt, dt, time, opts = {}) {
     const v = (read(m.tilt) * 256 + (m.tiltFine != null ? read(m.tiltFine) : 0)) / 65535;
     state.tilt = (v - 0.5) * (profile.tiltRange || 270) * (opts.invertTilt ? -1 : 1);
   }
-  if (m.zoom != null && profile.beamAngle) {
+  if (m.ptSpeed != null) {
+    // Usually 0 = fastest … 255 = slowest (vector speed); `invert` for slow → fast channels.
+    let k = read(m.ptSpeed) / 255;
+    if (ch(m.ptSpeed).invert) k = 1 - k;
+    state.ptSpeed = 1 - 0.96 * k;
+  }
+  if (m.zoom != null) {
     let z = read(m.zoom) / 255;
     if (ch(m.zoom).invert) z = 1 - z;
-    state.beamAngle = profile.beamAngle[0] + (profile.beamAngle[1] - profile.beamAngle[0]) * z;
+    state.zoom = z;
+    if (profile.beamAngle) state.beamAngle = profile.beamAngle[0] + (profile.beamAngle[1] - profile.beamAngle[0]) * z;
   }
-  computeBeamShaping(m, ch, read, rt, dt, state);
+  if (m.focus != null) state.focus = read(m.focus) / 255;
+  if (m.lensRot != null) {
+    const v = read(m.lensRot);
+    applyRotation(rt.lens, rotationFromRange(findRange(ch(m.lensRot).ranges || SIMPLE_ROT, v), v), dt);
+    state.lensRot = rt.lens.angle;
+  }
+  computeBeamShaping(m, ch, read, rt, dt, state, profile);
   if (m.fog != null) state.fog = read(m.fog) / 255;
 
   // Cold spark machine: height channel, optionally gated by a "fire" channel.
@@ -274,15 +412,16 @@ export function computeState(profile, dmx, address, rt, dt, time, opts = {}) {
 }
 
 /** Gobo wheels, gobo / prism rotation and frost → state.gobos, state.prisms, state.frost. */
-function computeBeamShaping(m, ch, read, rt, dt, state) {
-  if (!rt.gobos) rt.gobos = [{ angle: 0, shake: 0, scroll: 0 }, { angle: 0, shake: 0, scroll: 0 }];
+function computeBeamShaping(m, ch, read, rt, dt, state, profile = {}) {
+  if (!rt.gobos) rt.gobos = [{ angle: 0, shake: 0, scroll: 0, pos: null }, { angle: 0, shake: 0, scroll: 0, pos: null }];
   if (!rt.prisms) rt.prisms = [{ angle: 0 }, { angle: 0 }];
   const wheels = [['gobo', 'goboRot'], ['gobo2', 'gobo2Rot']];
   const nWheels = m.gobo2 != null || m.gobo2Rot != null ? 2 : m.gobo != null || m.goboRot != null ? 1 : 0;
+  const step = profile.goboTime || GOBO_STEP;
   for (let w = 0; w < nWheels; w++) {
     const [type, rotType] = wheels[w];
     const acc = rt.gobos[w];
-    let slot = 0; let shake = false; let rangeRot = null;
+    let slot = 0; let shake = 0; let rangeRot = null; let scrolling = false;
     if (m[type] != null) {
       const channel = ch(m[type]);
       const v = read(m[type]);
@@ -290,13 +429,21 @@ function computeBeamShaping(m, ch, read, rt, dt, state) {
       if (r) {
         slot = r.gobo || 0;
         if (r.rotate === true) {
-          // Wheel spin: the gobos scroll past one after another.
-          const slots = Math.max(1, ...channel.ranges.map((x) => x.gobo || 0));
-          acc.scroll = (acc.scroll + dt * lerpRange(r, v, 0.6, 5)) % slots;
-          slot = 1 + Math.floor(acc.scroll);
+          // Wheel spin: the gobos scroll past one after another, either way.
+          const slots = Math.max(1, ...channel.ranges.map((x) => x.gobo || 0)) + 1;
+          const speed = (r.dir === -1 ? -1 : 1) * lerpRange(r, v, 0.6, 5);
+          acc.scroll = ((((acc.pos ?? acc.scroll) + dt * speed) % slots) + slots) % slots;
+          acc.pos = acc.scroll;
+          slot = Math.round(acc.scroll) % slots;
+          scrolling = true;
         } else if (r.rotate || r.index) rangeRot = r;
-        if (r.shake) { shake = true; acc.shake += dt * lerpRange(r, v, 9, 22); }
+        if (r.shake) { shake = 1; acc.shake += dt * lerpRange(r, v, 9, 22); }
       } else if (!channel.ranges) slot = Math.floor(v / 16);
+    }
+    if (!scrolling) {
+      // The wheel turns to the new gobo; it shows once it is (mostly) in front of the lens.
+      acc.pos = travel(acc.pos, slot, 1 / step, dt);
+      slot = Math.round(acc.pos);
     }
     if (m[rotType] != null) {
       const v = read(m[rotType]);
@@ -305,8 +452,11 @@ function computeBeamShaping(m, ch, read, rt, dt, state) {
     } else if (rangeRot) {
       applyRotation(acc, rotationFromRange(rangeRot, read(m[type])), dt);
     }
-    const angle = acc.angle + (shake ? Math.sin(acc.shake) * 0.35 : 0);
-    state.gobos.push({ slot, angle, shake });
+    // Shake: the wheel jiggles back and forth around the slot, so the image moves sideways
+    // (and turns a little on a rotating wheel).
+    const wob = shake ? Math.sin(acc.shake) : 0;
+    const angle = acc.angle + wob * 0.12;
+    state.gobos.push({ slot, angle, shake: !!shake, shift: wob * 0.18 });
   }
 
   const prisms = [['prism', 'prismRot'], ['prism2', 'prism2Rot']];
@@ -335,7 +485,11 @@ function computeBeamShaping(m, ch, read, rt, dt, state) {
     state.prisms.push({ facets, shape, angle: acc.angle });
   }
 
-  if (m.frost != null) state.frost = read(m.frost) / 255;
+  if (m.frost != null) {
+    const v = read(m.frost);
+    const r = findRange(ch(m.frost).ranges, v);
+    state.frost = r && r.frost != null ? r.frost : v / 255;
+  }
 
   // Older single-wheel fields, still used by simple models.
   if (state.gobos.length) {

@@ -78,8 +78,8 @@ test('Art-Net universe 0 (SoundSwitch "Universe 1") drives the fixtures of unive
 test('Intimidator Spot LED 250: pan/tilt 16 bit, dimmer, shutter', () => {
   for (const spot of fixtures('Intimidator')) {
     assert.deepStrictEqual(spot.profile.channels.map((c) => c.type),
-      ['pan', 'panFine', 'tilt', 'tiltFine', 'none', 'colorWheel', 'gobo', 'goboRot', 'prism', 'dimmer', 'strobe', 'none', 'none']);
-    assert.deepStrictEqual(spot.profile.channels.filter((c) => c.type === 'none').map((c) => c.label), ['Speed', 'Control Functions', 'Auto Programs']);
+      ['pan', 'panFine', 'tilt', 'tiltFine', 'ptSpeed', 'colorWheel', 'gobo', 'goboRot', 'prism', 'dimmer', 'strobe', 'none', 'none']);
+    assert.deepStrictEqual(spot.profile.channels.filter((c) => c.type === 'none').map((c) => c.label), ['Control Functions', 'Auto Programs']);
     const open = { 10: 255, 11: 255 };
     near(state(spot, { ...open, 1: 0, 3: 0 }).pan, -270, 0.1);
     near(state(spot, { ...open, 1: 255, 2: 255, 3: 255, 4: 255 }).pan, 270, 0.1);
@@ -93,15 +93,17 @@ test('Intimidator Spot LED 250: pan/tilt 16 bit, dimmer, shutter', () => {
     const [min, max] = flicker(spot, { 10: 255, 11: 120 }); // 8–215 strobe
     assert.ok(min === 0 && max === 1);
     near(state(spot, { 10: 0, 11: 255 }).intensity, 0);
-    // Speed / functions / auto programs change nothing visible.
+    // Functions / auto programs change nothing visible; speed slows the motors down (fast → slow).
     assert.deepStrictEqual(state(spot, { ...open, 5: 200, 12: 200, 13: 200 }).color, state(spot, open).color);
+    near(state(spot, { ...open, 5: 0 }).ptSpeed, 1);
+    assert.ok(state(spot, { ...open, 5: 255 }).ptSpeed < 0.1);
   }
 });
 
 test('Intimidator Spot LED 250: colour wheel (17 SoundSwitch slots)', () => {
   const [spot] = fixtures('Intimidator');
   const wheel = spot.profile.channels[5];
-  assert.strictEqual(wheel.ranges.length, 17);
+  assert.strictEqual(wheel.ranges.length, 19); // 17 SoundSwitch slots + rainbow scroll CW / CCW
   const col = (v) => state(spot, { 6: v, 10: 255, 11: 255 }).color;
   rgbNear(col(0), [1, 1, 1]);
   rgbNear(col(10), [1, 1, 0]);
@@ -154,9 +156,9 @@ test('BeamZ Panther 60: pan/tilt, RGBW, dimmer, strobe', () => {
   for (const p of fixtures('Panther')) {
     assert.strictEqual(p.profile.kind, 'moving');
     assert.deepStrictEqual(p.profile.channels.map((c) => c.type),
-      ['pan', 'tilt', 'panFine', 'tiltFine', 'none', 'dimmer', 'red', 'green', 'blue', 'white', 'strobe', 'none', 'none', 'none']);
+      ['pan', 'tilt', 'panFine', 'tiltFine', 'ptSpeed', 'dimmer', 'red', 'green', 'blue', 'white', 'strobe', 'none', 'none', 'none']);
     near(state(p, { 1: 0, 2: 255, 4: 255, 6: 255, 10: 255 }).pan, -270, 0.1);
-    near(state(p, { 1: 0, 2: 255, 4: 255, 6: 255, 10: 255 }).tilt, 135, 0.1);
+    near(state(p, { 1: 0, 2: 255, 4: 255, 6: 255, 10: 255 }).tilt, 110, 0.1); // tilt 220°
     near(state(p, { 1: 128, 3: 128 }).pan - state(p, { 1: 128 }).pan, (128 / 65535) * 540, 0.01);
     const c = (v) => state(p, { 6: 255, ...v });
     rgbNear(c({ 7: 255 }).color, [1, 0, 0]);

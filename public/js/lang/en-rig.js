@@ -1,0 +1,21 @@
+// English for the v1.10 rig sheets (Romanian key → English): channel types, B-Eye and 3-in-1 channels, motion.
+export default {
+  'Viteză pan/tilt': 'Pan/tilt speed',
+  'Rotație lentile': 'Lens rotation',
+  'B-Eye (7 lentile care se rotesc)': 'B-Eye (7 rotating lenses)',
+  'Macro (auto focus / auto / sunet)': 'Macro (auto focus / auto / sound)',
+  'Prim-plan': 'Foreground',
+  'Temperatură culoare': 'Colour temperature',
+  'Efect (program intern)': 'Effect (built-in program)',
+  'Viteză efect': 'Effect speed',
+  'Fundal – roșu': 'Background – red',
+  'Fundal – verde': 'Background – green',
+  'Fundal – albastru': 'Background – blue',
+  'Fundal – alb': 'Background – white',
+  'Bila {n}': 'Bead {n}',
+  'Lumină auxiliară': 'Auxiliary light',
+  'Mod lumină auxiliară': 'Auxiliary light mode',
+  'Viteză lumină auxiliară': 'Auxiliary light speed',
+  'Culoare fundal': 'Background colour',
+  'Lumină fundal': 'Background light',
+};
