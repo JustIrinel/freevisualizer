@@ -1,10 +1,43 @@
 Vizualizator 3D pentru **SoundSwitch** (Art-Net / sACN): adaugi fixturile din rigul tău și vezi show-ul live.
 *English below.*
 
-## Ce e nou în 1.11.1
+## Ce e nou în 1.12.0 – „Nunta ca în realitate”
 
+Sala arată acum ca o nuntă adevărată, cu mese aranjate, oameni reali și mirii la masa lor. Și te poți plimba prin ea ca un invitat.
+
+**👥 Invitați realiști**
+- În locul manechinelor, pe ring și la mese apar **oameni reali**: bărbați la costum, cu cămașă și cravată, și femei în rochii scurte sau lungi, cu fețe, păr și mâini adevărate.
+- Fiecare invitat are culorile lui: costume închise, cămăși deschise, rochii în culori de seară. Unii își păstrează hainele originale, ca într-o sală adevărată.
+- Rochiile lungi se mișcă odată cu picioarele când invitatele dansează.
+- **Mireasa** are rochie albă lungă, iar **mirele** smoching negru cu cămașă albă. DJ-ul din spatele pupitrului e și el realist.
+- Pe **Calitate: Scăzută** rămân siluetele simple, ca laptopurile mai slabe să meargă fluid.
+
+**💍 Mirii la masa lor**
+- La **Masa mirilor** alegi **Mirii la masă**: mirii stau în mijlocul mesei, mireasa în stânga mirelui, și vorbesc între ei.
+- Când pornește show-ul și ai mirii și pe ring, ei se ridică de la masă și dansează în mijloc.
+- Masa mirilor are mereu un număr par de locuri, ca nașii să stea în perechi de o parte și de alta.
+
+**🍽 Decor mese (Scenă → 🍽 Decor mese)**
+- **Scaune Chiavari** (aurii, argintii, albe sau transparente) sau scaune cu husă și fundă.
+- **Fețe de masă** cu falduri până la podea și napron opțional.
+- **La fiecare loc**: farfurie suport, farfurie, șervet, tacâmuri, pahar de vin și de apă.
+- **Aranjamente**: flori pe suport înalt, flori joase cu lumânări, sfeșnic sau candele. Flacăra lumânărilor pâlpâie.
+- **Masa mirilor** are fustă plisată și ghirlandă de flori.
+- Decorul îl poate schimba și asistentul Claude („pune scaune aurii și flori înalte”).
+
+**🚶 Plimbare prin sală ca invitat**
+- Butonul **🚶** din bara de vederi te pune pe ringul de dans, la înălțimea ochilor, cu fața spre DJ.
+- **W A S D** sau săgețile te plimbă, mouse-ul te uită în jur, **Shift** grăbește pasul, iar **Esc** te scoate. Pe tabletă ai un pad pe ecran.
+- Mesele, scaunele, cabina, boxele și pereții te opresc, ca în realitate.
+- Sari direct pe ring, la masa mirilor, la o masă de invitați sau la intrare. Așa le arăți clienților cum văd invitații show-ul.
+
+**Reparat**
 - **Invitații de la mese stau liniștiți pe scaune.** Până acum, unii „săreau” în picioare și înapoi de câteva ori pe secundă. Acum stau așezați și doar gesticulează și vorbesc între ei.
-- Mișcările invitaților care stau de vorbă în picioare și ale DJ-ului din spatele pupitrului sunt și ele mai line.
+- Mișcările invitaților care stau de vorbă în picioare și ale DJ-ului din spatele pupitrului sunt mai line.
+
+**De știut:**
+- Oamenii realiști și decorul cer ceva mai mult de la placa video. Dacă imaginea merge greu, pune **⚙ Setări → Imagine → Calitate: Medie** sau **Scăzută**.
+- Modelele de oameni sunt Microsoft Rocketbox (licență MIT), detalii în `CREDITS.md`.
 
 ## Ce era nou în 1.11.0 – „Sala ta reală”
 
@@ -188,14 +221,14 @@ Pe un laptop mai slab, dacă imaginea merge greu, pune **Setări → Imagine →
 
 ## Instalare pe Mac
 
-1. Descarcă **`FreeVisualizer-1.11.1-mac.dmg`** de mai jos, deschide-l și trage FreeVisualizer în **Applications**.
+1. Descarcă **`FreeVisualizer-1.12.0-mac.dmg`** de mai jos, deschide-l și trage FreeVisualizer în **Applications**.
 2. La prima pornire apare „Apple could not verify FreeVisualizer…”, pentru că aplicația nu e semnată cu un cont Apple Developer. Apasă **Done**, apoi mergi la **Setări sistem → Confidențialitate și securitate**. Jos, la **Securitate**, apasă **Deschide oricum** și confirmă.
    Sau, în **Terminal**: `xattr -cr /Applications/FreeVisualizer.app`, apoi o deschizi normal.
 3. Când apare întrebarea despre **Rețea locală**, apasă **Permite**.
 
 ## Instalare pe Windows
 
-Descarcă **`FreeVisualizer-1.11.1-windows-setup.exe`** și rulează-l. Dacă apare SmartScreen, alege **Mai multe informații → Rulează oricum**.
+Descarcă **`FreeVisualizer-1.12.0-windows-setup.exe`** și rulează-l. Dacă apare SmartScreen, alege **Mai multe informații → Rulează oricum**.
 
 ## Conectare cu SoundSwitch
 
@@ -209,10 +242,29 @@ Descarcă **`FreeVisualizer-1.11.1-windows-setup.exe`** și rulează-l. Dacă ap
 
 A 3D visualizer for **SoundSwitch** (Art-Net / sACN): add the fixtures from your rig and watch the show live.
 
-### What's new in 1.11.1
+### What's new in 1.12.0 – “A real wedding”
 
-- **Seated guests stay in their chairs.** Some used to pop up to standing and back several times a second; now they stay seated and only gesture and chat.
-- Smoother motion for the guests talking on their feet and for the DJ behind the booth.
+- **👥 Realistic guests**: real people instead of mannequins, on the dance floor and at the tables: men in suits with shirt and tie, women in short or long dresses, with real faces, hair and hands.
+  - Every guest wears their own colours; some keep their original clothes.
+  - Long dresses follow the legs while dancing.
+  - The **bride** wears a long white gown, the **groom** a black tuxedo; the DJ behind the booth is realistic too.
+  - **Quality: Low** keeps the simple silhouettes for slower laptops.
+- **💍 The couple at their table**: the **Head table** can seat the bride and groom in the middle, chatting. When the show starts and the couple is on the dance floor too, they leave the table and dance. The head table always has an even number of seats, so the witnesses sit in pairs.
+- **🍽 Table decor** (Stage → 🍽 Table decor):
+  - Chiavari chairs (gold, silver, white, clear) or covered chairs with a sash;
+  - tablecloths with folds to the floor, optional overlay;
+  - a place setting at every seat (charger, plate, napkin, cutlery, wine and water glasses);
+  - centerpieces: tall flowers, low flowers with candles, a candelabra or votives, with flickering flames;
+  - a pleated skirt and a flower garland on the head table;
+  - the Claude assistant can change it too.
+- **🚶 Walk through the hall as a guest**:
+  - eye height on the dance floor, facing the DJ;
+  - **W A S D** / arrows walk, the mouse looks around, **Shift** runs, **Esc** leaves; a touch pad on tablets;
+  - tables, chairs, booth, speakers and walls block the way;
+  - jump to the dance floor, the head table, a guest table or the entrance.
+- **Fixed**: seated guests stay in their chairs (some used to pop up to standing several times a second); smoother motion for the standing guests and the DJ.
+- Realistic people and decor ask a bit more of the graphics card: if it gets slow, use **⚙ Settings → Picture → Quality: Medium** or **Low**.
+- The people are Microsoft Rocketbox avatars (MIT licence), see `CREDITS.md`.
 
 ### What was new in 1.11.0 – “Your real venue”
 
@@ -334,10 +386,10 @@ See your setup in the venue you're playing, with the show's lights on its real w
 
 ### Install
 
-- **Mac:** download **`FreeVisualizer-1.11.1-mac.dmg`**, drag FreeVisualizer to **Applications**.
+- **Mac:** download **`FreeVisualizer-1.12.0-mac.dmg`**, drag FreeVisualizer to **Applications**.
   - First launch shows “Apple could not verify…” (the app isn't signed with an Apple Developer account): press **Done**, then **System Settings → Privacy & Security → Open Anyway**. Or in Terminal: `xattr -cr /Applications/FreeVisualizer.app`.
   - Allow **Local Network** access when asked.
-- **Windows:** run **`FreeVisualizer-1.11.1-windows-setup.exe`**. If SmartScreen appears: **More info → Run anyway**.
+- **Windows:** run **`FreeVisualizer-1.12.0-windows-setup.exe`**. If SmartScreen appears: **More info → Run anyway**.
 
 ### Connect SoundSwitch
 
