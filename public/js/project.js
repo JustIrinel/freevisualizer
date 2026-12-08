@@ -24,6 +24,7 @@ export function emptyProject(name = tr('Proiect nou')) {
     props: [],
     groups: [],
     camera: null,
+    views: [],
   };
 }
 
@@ -174,6 +175,9 @@ export function normalizeProject(raw) {
   }));
   p.groups = (Array.isArray(p.groups) ? p.groups : []).filter((g) => g && g.id).map((g) => ({ id: g.id, name: g.name || g.id }));
   pruneGroups(p);
+  const v3 = (a) => Array.isArray(a) && a.length === 3 && a.every(Number.isFinite);
+  p.views = (Array.isArray(p.views) ? p.views : []).filter((x) => x && v3(x.position) && v3(x.target))
+    .map((x) => ({ name: String(x.name || '').slice(0, 60), position: [...x.position], target: [...x.target] }));
   p.version = PROJECT_VERSION;
   return p;
 }

@@ -1401,6 +1401,12 @@ export class Visualizer {
     return { position: [p.x, p.y, p.z], target: [t.x, t.y, t.z] };
   }
 
+  /** Smooth move to a saved camera ({position, target}). */
+  flyTo(c) {
+    if (!c) return;
+    this._animateCamera(new THREE.Vector3(...c.position), new THREE.Vector3(...c.target));
+  }
+
   setCamera(c) {
     if (!c) return;
     this._camAnim = null;

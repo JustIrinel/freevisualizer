@@ -252,3 +252,7 @@ html[lang="ro"] .lang-btn [data-lang="ro"], html[lang="en"] .lang-btn [data-lang
 .group-head { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: end; margin: 6px 0; }
 .group-make { width: 100%; margin: 6px 0; }
 
+.saved-views { display: flex; flex-direction: column; gap: 2px; margin-bottom: 10px; max-height: 50vh; overflow-y: auto; }
+.saved-views .row { margin-bottom: 0; }
+.saved-views button.grow { text-align: left; }
+.form .row > input { flex: 1; min-width: 0; }

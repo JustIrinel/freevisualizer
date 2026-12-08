@@ -1,5 +1,5 @@
 // Side panels, inspector and status bar.
-import { h, toast, numberInput, field, rgbCss } from './dom.js';
+import { h, toast, numberInput, field, rgbCss, openModal } from './dom.js';
 import { KINDS, MOVING_STYLES, channelLabel } from './profiles.js';
 import { PROP_TYPES } from './props3d.js';
 import { fixtureEnd } from './project.js';
@@ -93,6 +93,8 @@ export function bindStatic(app) {
   }));
 
   document.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => app.vis.setView(b.dataset.view)));
+  const crowdBtn = document.querySelector('[data-view="crowd"]');
+  if (crowdBtn) crowdBtn.after(h('button', { title: tr('Vederile mele: salvează unghiul camerei cu un nume și revino la el oricând (folosite și la clipuri)'), onclick: () => savedViewsDialog(app) }, tr('★ Vederi')));
   document.querySelectorAll('[data-tmode]').forEach((b) => b.addEventListener('click', () => setTransformMode(app, b.dataset.tmode)));
   $('snapBtn').addEventListener('click', () => { app.vis.setSnap(!app.vis.settings.snap); $('snapBtn').classList.toggle('active', app.vis.settings.snap); });
   $('labelsBtn').addEventListener('click', () => toggleLabels(app));
@@ -480,6 +482,35 @@ function aimButton(app) {
 }
 
 /** Quick aiming of the selection on the dance floor. */
+/** Named camera views saved in the project: go to, rename by re-saving, delete. */
+function savedViewsDialog(app) {
+  const list = h('div', { class: 'saved-views' });
+  const name = h('input', { placeholder: tr('ex: Intrarea mirilor, Ringul de aproape') });
+  const render = () => {
+    const views = app.project.views || [];
+    list.replaceChildren(...(views.length ? views.map((v, i) => h('div', { class: 'row' },
+      h('button', { class: 'grow', title: tr('Mergi la vederea asta'), onclick: () => app.vis.flyTo(v) }, v.name || tr('Vederea {n}', { n: i + 1 })),
+      h('button', { title: tr('Înlocuiește cu vederea curentă'), onclick: () => { views[i] = { ...v, ...app.vis.getCamera() }; app.saveSoon(); toast(tr('Am actualizat „{name}”.', { name: v.name })); } }, '⟳'),
+      h('button', { title: tr('Șterge'), onclick: () => { views.splice(i, 1); app.saveSoon(); render(); } }, '✕'),
+    )) : [h('div', { class: 'muted small' }, tr('Nicio vedere salvată încă. Așază camera cum vrei și apasă Salvează.'))]));
+  };
+  const save = () => {
+    app.project.views = app.project.views || [];
+    const label = name.value.trim() || tr('Vederea {n}', { n: app.project.views.length + 1 });
+    app.project.views.push({ name: label, ...app.vis.getCamera() });
+    name.value = '';
+    app.saveSoon();
+    render();
+  };
+  name.addEventListener('keydown', (e) => { if (e.key === 'Enter') save(); });
+  render();
+  openModal(tr('★ Vederile mele'), h('div', { class: 'form' },
+    list,
+    h('div', { class: 'row' }, name, h('button', { class: 'primary', onclick: save }, tr('Salvează vederea curentă'))),
+    h('div', { class: 'muted small' }, tr('Vederile se salvează în proiect. La ● Clip poți alege „Vederile mele salvate, pe rând”: camera trece prin ele pe beat.')),
+  ));
+}
+
 function aimPresets(app) {
   return h('div', { class: 'preset-buttons' },
     h('button', { title: tr('Toate bat în mijlocul ringului de dans'), onclick: () => app.aimSelectionPreset('floor') }, tr('Spre ringul de dans')),

@@ -2,6 +2,7 @@
 // otherwise) with the DJ's logo and text on top and optional music.
 import { h, openModal, toast, numberInput, field, safeFileName } from './dom.js';
 import { tr } from './i18n.js';
+import { cinematicSequence, sceneAnchors, SHOTS } from './camera-moves.js';
 
 const BRAND_KEY = 'freevis.brand.v1';
 
@@ -116,6 +117,34 @@ function cinematicPath(vis, duration) {
   };
 }
 
+/** Camera for the clip: automatic edit cut on the beat, one cinematic shot, or the saved views in turn. */
+export function cameraPath(app, opts) {
+  const vis = app.vis;
+  if (!opts.camera || opts.camera === 'fixed') return null;
+  if (opts.camera === 'cinematic') return cinematicPath(vis, opts.duration);
+  const views = (app.project.views || []).filter((v) => v && v.position && v.target);
+  let shots = SHOTS; let beatsPerCut = opts.cutBeats || 16;
+  if (opts.camera === 'views' && views.length) shots = views;
+  else if (SHOTS.includes(opts.camera)) { shots = [opts.camera]; beatsPerCut = 0; }
+  const seq = cinematicSequence(sceneAnchors(app.project), { duration: opts.duration, bpm: opts.bpm, beatsPerCut, shots });
+  return (t) => vis.setCamera(seq(t));
+}
+
+/** Camera choices for the clip dialog (the saved views only when there are some). */
+export function cameraChoices(project) {
+  const out = {
+    cuts: tr('Regie automată: tăieturi pe beat'),
+    guest: tr('Ca un invitat, pe ring'),
+    dj: tr('Din cabina DJ'),
+    drone: tr('Dronă deasupra ringului'),
+    push: tr('Apropiere lentă spre lumini'),
+    cinematic: tr('Orbită lentă în jurul vederii curente'),
+  };
+  if ((project.views || []).length) out.views = tr('Vederile mele salvate, pe rând');
+  out.fixed = tr('Fixă / o mișc eu');
+  return out;
+}
+
 export class ClipRecorder {
   constructor(app) {
     this.app = app;
@@ -166,7 +195,10 @@ export class ClipRecorder {
     vis.setQualityOverride?.('clip');
     document.body.classList.add('recording');
     if (opts.demo) { app.demoBpm = opts.bpm; app.toggleDemo(true); }
-    const camPath = opts.camera === 'cinematic' ? cinematicPath(vis, opts.duration) : null;
+    const camPath = cameraPath(app, opts);
+    // Shots from the dance floor look up at the rig: let the camera tilt up while recording.
+    const prevPolar = vis.orbit.maxPolarAngle;
+    if (camPath) vis.orbit.maxPolarAngle = Math.PI * 0.9;
 
     this.active = true;
     let elapsed = 0;
@@ -207,6 +239,7 @@ export class ClipRecorder {
     vis.settings.showLabels = prev.labels;
     vis.applySettings();
     if (opts.demo) { app.demoBpm = prev.bpm; app.toggleDemo(prev.demo); }
+    vis.orbit.maxPolarAngle = prevPolar;
     if (camPath) vis.setCamera(prev.camera);
     app.setSelection(prev.selected);
     if (audioCtx) audioCtx.close();
@@ -257,7 +290,7 @@ export async function recordDialog(app) {
   if (app.recorder.active) { app.recorder.stop(); return; }
   const mime = pickMimeType();
   const st = {
-    format: 'vertical', duration: 30, camera: 'cinematic', overlay: true, demo: !app.dmx.receiving, bpm: app.demoBpm || 126,
+    format: 'vertical', duration: 30, camera: 'cuts', cutBeats: 16, overlay: true, demo: !app.dmx.receiving, bpm: app.demoBpm || 126,
     music: null, caption: app.project.name && !/^Rig |^Proiect nou/.test(app.project.name) && ![tr('Proiect nou'), tr('Rig demo – nuntă / club'), tr('Rig nuntă – sală de evenimente')].includes(app.project.name) ? app.project.name : '', scale: 1, fps: 30,
   };
   const select = (value, options, onChange) => {
@@ -278,13 +311,14 @@ export async function recordDialog(app) {
       field(tr('Format'), select(st.format, Object.fromEntries(Object.entries(FORMATS).map(([k, v]) => [k, v.label])), (v) => { st.format = v; })),
       field(tr('Durată'), select(String(st.duration), { 15: tr('{n} secunde', { n: 15 }), 30: tr('{n} secunde', { n: 30 }), 60: tr('{n} secunde', { n: 60 }) }, (v) => { st.duration = Number(v); }))),
     h('div', { class: 'grid2' },
-      field(tr('Cameră'), select(st.camera, { cinematic: tr('Mișcare cinematică automată'), fixed: tr('Fixă / o mișc eu') }, (v) => { st.camera = v; })),
-      field(tr('Calitate'), select('1', { 1: tr('Full HD (recomandat)'), 0.6667: tr('HD 720p (laptop mai slab)') }, (v) => { st.scale = Number(v); }))),
+      field(tr('Cameră'), select(st.camera, cameraChoices(app.project), (v) => { st.camera = v; })),
+      field(tr('Tăietură la fiecare'), select(String(st.cutBeats), { 8: tr('8 timpi (2 măsuri)'), 16: tr('16 timpi (4 măsuri)'), 32: tr('32 timpi (8 măsuri)') }, (v) => { st.cutBeats = Number(v); }), tr('La regia automată și la vederile salvate camera schimbă unghiul exact pe beat, după BPM-ul de mai jos'))),
+    h('div', { class: 'grid2' },
+      field(tr('Calitate'), select('1', { 1: tr('Full HD (recomandat)'), 0.6667: tr('HD 720p (laptop mai slab)') }, (v) => { st.scale = Number(v); })),
+      field(tr('BPM melodie'), numberInput(st.bpm, (v) => { st.bpm = v; }, { min: 60, max: 200, integer: true }), tr('Tempo-ul piesei: pentru Demo și pentru tăieturile camerei'))),
     field(tr('Text sub logo (opțional)'), caption),
     field(tr('Muzică (opțional, fișier audio)'), musicInput),
-    h('div', { class: 'grid2' },
-      h('label', { class: 'inline' }, h('input', { type: 'checkbox', checked: st.demo, onchange: (e) => { st.demo = e.target.checked; } }), tr('Folosește show-ul Demo')),
-      field(tr('BPM pentru demo'), numberInput(st.bpm, (v) => { st.bpm = v; }, { min: 60, max: 200, integer: true }))),
+    h('label', { class: 'inline' }, h('input', { type: 'checkbox', checked: st.demo, onchange: (e) => { st.demo = e.target.checked; } }), tr('Folosește show-ul Demo')),
     h('label', { class: 'inline' }, h('input', { type: 'checkbox', checked: st.overlay, onchange: (e) => { st.overlay = e.target.checked; } }), tr('Logo și text: „{text}”', { text: `${brand.text}${brand.subtitle ? ' · ' + brand.subtitle : ''}` })),
     h('div', { class: 'muted small' }, tr('Logo-ul și textul le schimbi din ⚙ Setări → Branding. Cu SoundSwitch pornit, debifează Demo ca să înregistrezi show-ul real pe melodia care rulează.')),
     mime ? h('div', { class: 'muted small' }, tr('Fișierul va fi salvat ca .{ext}.', { ext: mime.ext })) : null,
