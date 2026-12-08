@@ -74,7 +74,8 @@ export function placeSettingSpots(diameter, chairs) {
 
 /** Head table: how many seats along its back side (0.65 m each), centred. */
 export function headTableSeats(width) {
-  const n = Math.max(2, Math.floor((width - 0.3) / 0.65));
+  // Even, so the couple sits in the very middle with the witnesses paired on each side.
+  const n = Math.max(2, Math.floor((width - 0.3) / 0.65 / 2) * 2);
   const step = Math.min(0.75, (width - 0.3) / n);
   return Array.from({ length: n }, (_, i) => Math.round((-((n - 1) * step) / 2 + i * step) * 1000) / 1000);
 }

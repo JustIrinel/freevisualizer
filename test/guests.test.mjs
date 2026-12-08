@@ -15,7 +15,8 @@ globalThis.document ??= {
 
 const G = await import('../public/js/guest-layout.js');
 const { crowdLayout } = await import('../public/js/prop-layout.js');
-const { parseGuests } = await import('../public/js/guests3d.js');
+const { parseGuests, parsePeople } = await import('../public/js/guests3d.js');
+const { headTableSeats } = await import('../public/js/table-decor.js');
 const { pbrSet, PBR_TILE } = await import('../public/js/textures.js');
 
 const R = G.GUEST_REGIONS;
@@ -228,4 +229,70 @@ test('PBR sets: own repeat per material, stand-ins without the browser', () => {
   for (const name of ['parquet', 'plaster', 'velvet', 'metal', 'carpet', 'linen']) {
     for (const k of ['albedo', 'normal', 'rough']) assert.ok(fs.existsSync(new URL(`../public/textures/${name}_${k}.jpg`, import.meta.url)), `${name}_${k}.jpg`);
   }
+});
+
+const readAb = (name) => { const b = fs.readFileSync(new URL(`../public/models/${name}`, import.meta.url)); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); };
+
+test('realistic guests (people.bin): every avatar borrows mannequin bones, has a low-detail twin, fit and atlas', () => {
+  const guests = parseGuests(readAb('guests.bin'));
+  const people = parsePeople(readAb('people.bin'), guests);
+  assert.ok(people, 'people.bin matches guests.bin');
+  assert.ok(people.ids.male.length >= 4 && people.ids.female.length >= 4);
+  assert.ok(people.bodies.bride && people.bodies.bride.role === 'bride' && people.bodies.bride.skirt);
+  assert.ok(fs.existsSync(new URL(`../public/models/${people.header.atlas}`, import.meta.url)));
+  for (const [id, b] of Object.entries(people.bodies)) {
+    const g = b.geometry;
+    const n = g.attributes.position.count;
+    assert.ok(n > 300 && n < 65536, id);
+    assert.equal(b.fit.image.width, people.header.bones * 3);
+    assert.ok(b.clips.sitTalk && b.clips.idle, `${id} borrows the clips`);
+    const idx = g.index.array;
+    for (let i = 0; i < idx.length; i += 97) assert.ok(idx[i] < n);
+    const uv = g.attributes.uv.array;
+    let max = 0; for (let i = 0; i < uv.length; i++) max = Math.max(max, uv[i]);
+    assert.ok(max <= 65535);
+    if (!b.lod && !b.role) assert.ok(people.bodies[`${id}Lo`], `${id}Lo`);
+    if (b.lod) assert.ok(b.triangles < people.bodies[b.lod].triangles, `${id} is lighter`);
+  }
+  assert.equal(parsePeople(readAb('people.bin'), null), null, 'no mannequins: no realistic guests');
+});
+
+test('avatar pool and looks: deterministic, a few avatars per table, couple and DJ have their own', () => {
+  const ids = { male: ['m1', 'm2', 'm3', 'm4'], female: ['f1', 'f2', 'f3'] };
+  const all = G.avatarPool(ids, 5);
+  assert.deepEqual([...all.male].sort(), ids.male);
+  assert.deepEqual(G.avatarPool(ids, 5), all);
+  const table = G.avatarPool(ids, 5, 2);
+  assert.equal(table.male.length, 2);
+  assert.equal(table.female.length, 2);
+  const pool = { ...all, bride: true, groom: 'm1', djMale: 'm2', djFemale: 'f1' };
+  const people = crowdLayout({ width: 8, depth: 6, count: 40, density: 2, size: 1 }, 3);
+  const dressed = G.dressCrowd(people, { seed: 3, couple: true });
+  const looks = dressed.map((d, i) => G.personLook(d, i, 9, pool));
+  assert.deepEqual(dressed.map((d, i) => G.personLook(d, i, 9, pool)), looks);
+  dressed.forEach((d, i) => {
+    const l = looks[i];
+    if (d.role === 'bride') assert.equal(l.avatar, 'bride');
+    else if (d.role === 'groom') assert.equal(l.avatar, 'm1');
+    else assert.ok(pool[d.body].includes(l.avatar), `guest ${i} gets an avatar of their sex`);
+    if (d.body === 'male') assert.equal(l.skirt, false);
+  });
+  assert.ok(looks.some((l) => l.main !== null) && looks.some((l) => l.main === null), 'most dyed, some keep their own clothes');
+  const dj = G.personLook({ ...G.dressDj(1, 2), role: 'dj' }, 0, 1, pool);
+  assert.equal(dj.avatar, 'm2');
+});
+
+test('the couple sits in the middle of the head table, the bride on the left', () => {
+  for (const w of [2, 3, 4, 5, 6]) {
+    const xs = headTableSeats(w);
+    assert.equal(xs.length % 2, 0, `${w} m: even seats`);
+    const [b, g] = G.headCoupleSeats(w, 0.9);
+    assert.ok(b.x < 0 && g.x > 0 && Math.abs(b.x + g.x) < 0.002, `${w} m: centred`);
+    assert.ok(xs.includes(b.x) && xs.includes(g.x), 'on a place setting');
+    assert.ok(b.z < -0.45 && b.heading === 0);
+  }
+  const c = G.dressCouple(4);
+  assert.deepEqual(c.map((d) => d.role), ['bride', 'groom']);
+  assert.ok(c.every((d) => d.clip === 'sitTalk'));
+  assert.deepEqual(G.dressCouple(4), c);
 });

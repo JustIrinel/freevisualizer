@@ -20,6 +20,7 @@ export default {
   'Mirii': 'Bride and groom',
   'Fără': 'None',
   'Mirii în mijloc': 'In the middle',
+  'Mirii la masă': 'The couple at the table',
   'Invitați la masă': 'Guests at the table',
   'Plasează {name} ({i} din {n}): click pe podea, truss, stativ, case, perete sau tavan (Alt = agățat sub bara stativului). Esc = gata.': 'Place {name} ({i} of {n}): click the floor, a truss, a stand, a case, a wall or the ceiling (Alt = hang under the stand\'s T-bar). Esc = done.',
   'Nu există stative trepied în scenă. Adaugă unul sau folosește alt surface.': 'There are no tripod stands in the scene. Add one or use another surface.',

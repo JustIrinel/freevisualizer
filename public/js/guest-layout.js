@@ -1,6 +1,7 @@
 // Pure logic for the animated guests (no Three.js, testable in Node): what each guest
 // wears, which animation clip they play and where in the loop they are on the beat.
 import { seeded } from './prop-layout.js';
+import { headTableSeats } from './table-decor.js';
 
 // Clothing regions painted on the baked mannequins (tools/bake-guests.mjs). Each guest has
 // one colour per region; a negative roughness hides that part (alternative hair, skirt length).
@@ -183,6 +184,27 @@ export function dressSeated(seats, seed = 1) {
   });
 }
 
+/**
+ * The couple at the head table (width × depth, chairs behind it at -z, facing the guests at +z):
+ * the bride on the groom's right, on the two middle chairs.
+ */
+export function headCoupleSeats(width, depth) {
+  // The two chairs closest to the middle.
+  const xs = headTableSeats(width).sort((a, b) => Math.abs(a) - Math.abs(b) || a - b).slice(0, 2).sort((a, b) => a - b);
+  const z = -depth / 2 - CHAIR_OFFSET + SIT_BACK;
+  // Facing +z, the groom's right hand is -x.
+  return [{ x: xs[0], z, heading: 0, girth: 1 }, { x: xs[1], z, heading: 0, girth: 1 }];
+}
+
+/** Bride (in her gown) and groom, sitting and talking at their table. */
+export function dressCouple(seed = 1) {
+  const rnd = seeded(seed * 41 + 5);
+  return ['bride', 'groom'].map((role) => {
+    const body = role === 'bride' ? 'female' : 'male';
+    return { body, role, clip: 'sitTalk', rest: 'sitTalk', beatOffset: 0, phase: rnd(), palette: outfit(body, rnd, role), height: role === 'bride' ? 1.66 : 1.8, turn: 0 };
+  });
+}
+
 /** Seed from a prop id (stable across rebuilds). */
 export function idSeed(id = '') {
   let h = 7;
@@ -237,4 +259,53 @@ export function djClipAt(beat, seed = 1) {
   };
   const c = pickAt(slot);
   return c !== 'djMix' && pickAt(slot - 1) !== 'djMix' ? 'djMix' : c;
+}
+
+// ------------------------------------------------------------------ realistic guests (people.bin)
+const KEEP_OWN = { male: 0.35, female: 0.25 }; // share wearing the avatar's own clothes
+const mix32 = (a, b) => {
+  let h = Math.imul(a + 0x9e3779b9, 0x85ebca6b) ^ Math.imul(b + 0x632be5ab, 0xc2b2ae35);
+  h = Math.imul(h ^ (h >>> 16), 0x7feb352d);
+  return ((h ^ (h >>> 15)) >>> 0) / 4294967296;
+};
+
+/**
+ * Avatars a crowd may use: all of them on the dance floor, a few per table (each avatar is a
+ * draw call). `ids`: avatar ids by sex from people.bin; `perSex`: how many of each (0 = all).
+ */
+export function avatarPool(ids, seed = 1, perSex = 0) {
+  const out = {};
+  for (const [sex, list] of Object.entries(ids)) {
+    const order = list.map((id, i) => [mix32(seed, i * 7 + 1), id]).sort((a, b) => a[0] - b[0]).map(([, id]) => id);
+    out[sex] = perSex > 0 ? order.slice(0, perSex) : order;
+  }
+  return out;
+}
+
+/**
+ * Which realistic avatar a dressed guest becomes and the colours it wears: the main garment
+ * (suit / dress) takes the outfit's colour, a man's shirt its shirt colour; some keep the
+ * avatar's own clothes. Women in long dresses get the long skirt. Deterministic per guest.
+ * Returns { avatar, main (hex | null), second (hex | null), skirt }.
+ */
+export function personLook(d, i, seed, pool) {
+  const R = GUEST_REGIONS;
+  const p = d.palette;
+  const sex = d.body;
+  if (d.role === 'bride' && pool.bride) return { avatar: 'bride', main: BRIDE, second: null, skirt: true };
+  if (d.role === 'groom' && (pool.male || []).length) {
+    return { avatar: pool.groom || pool.male[0], main: 0x101114, second: 0xf7f6f2, skirt: false };
+  }
+  if (d.role === 'dj') {
+    const avatar = sex === 'female' ? (pool.djFemale || pool.female[0]) : (pool.djMale || pool.male[0]);
+    return { avatar, main: p[R.bottom][0], second: p[R.shirt][0], skirt: false };
+  }
+  const list = pool[sex] && pool[sex].length ? pool[sex] : (pool.male || pool.female);
+  const avatar = list[Math.floor(mix32(seed, i) * list.length) % list.length];
+  const own = mix32(seed + 17, i) < KEEP_OWN[sex];
+  if (sex === 'male') {
+    return { avatar, main: own ? null : p[R.bottom][0], second: own ? null : p[R.shirt][0], skirt: false };
+  }
+  const long = p[R.bottom][1] >= 0;
+  return { avatar, main: own && !long ? null : p[R.top][0], second: null, skirt: long };
 }

@@ -5,7 +5,7 @@ import { Particles } from './particles.js';
 import { tr } from './i18n.js';
 import { pbrSet, PBR_TILE } from './textures.js';
 import { seeded, crowdLayout, PERSON_HEIGHT, tripodParams, TRIPOD_BAR_R, totemParams, speakerStandParams } from './prop-layout.js';
-import { dressCrowd, showState, MAX_ANIMATED_GUESTS, seatLayout, dressSeated, idSeed } from './guest-layout.js';
+import { dressCrowd, showState, MAX_ANIMATED_GUESTS, seatLayout, dressSeated, idSeed, headCoupleSeats, dressCouple } from './guest-layout.js';
 import { loadGuests, guestsReady, createAnimatedCrowd } from './guests3d.js';
 import { djFigure, DJ_BEHIND } from './dj3d.js';
 import { buildRoundTable, buildHeadTable, decorSharedGeos } from './table-decor3d.js';
@@ -24,7 +24,7 @@ export const PROP_TYPES = {
   screen: { label: tr('Ecran LED'), params: { width: 3, height: 1.7 } },
   wall: { label: tr('Perete / backdrop'), params: { width: 8, height: 4 } },
   table: { label: tr('Masă rotundă'), params: { diameter: 1.6, guests: 0 }, limits: { guests: [0, 16] } },
-  headtable: { label: tr('Masa mirilor'), params: { width: 4, depth: 0.9 } },
+  headtable: { label: tr('Masa mirilor'), params: { width: 4, depth: 0.9, couple: 1 }, choices: { couple: [[0, tr('Fără')], [1, tr('Mirii la masă')]] } },
   dancefloor: { label: tr('Ring de dans'), params: { width: 7, depth: 7 } },
   mirrorball: { label: tr('Glob disco'), params: { diameter: 0.5, drop: 0.8, rpm: 2 } },
   case: { label: tr('Case (flight case)'), params: { width: 1.2, height: 0.75, depth: 0.6, wheels: 1 }, choices: { wheels: [[0, tr('Fără roți')], [1, tr('Cu roți')]] } },
@@ -235,6 +235,10 @@ function crowdModel(root, p, seed, animated, ctx) {
     }
   };
   const dressed = dressCrowd(people, { seed, activity: p.activity, couple: Number(p.couple) > 0 });
+  // The couple dances here while the show runs; with a head table set for them, they sit there otherwise.
+  const couple = dressed.map((d, i) => (d.role === 'bride' || d.role === 'groom' ? i : -1)).filter((i) => i >= 0);
+  const token = {};
+  if (couple.length && ctx) (ctx.floorCouples ||= new Set()).add(token);
   let live = null;
   let show = null;
   if (people.length <= MAX_ANIMATED_GUESTS) loadGuests();
@@ -244,16 +248,18 @@ function crowdModel(root, p, seed, animated, ctx) {
     // Medie: the low-detail bodies; Înaltă / Clip: the detailed ones.
     const lowDetail = quality === 'medium';
     if (live && asset && live.lowDetail !== lowDetail) { root.remove(live.group); live.dispose(); live = null; }
-    if (asset && !live) { live = createAnimatedCrowd(people, dressed, asset, { lowDetail }); live.lowDetail = lowDetail; root.add(live.group); }
+    if (asset && !live) { live = createAnimatedCrowd(people, dressed, asset, { lowDetail, seed }); live.lowDetail = lowDetail; root.add(live.group); }
     simple.visible = !asset;
     if (live) live.group.visible = !!asset;
     if (!asset) { bounce(t); return; }
     // They dance while the show runs (lights on), else they stand and talk.
     show = showState(show, env && env.globals ? env.globals.showLevel : 1, (env && env.dt) || 0.016);
     const bpm = (ctx && ctx.bpm) || 124;
+    const seated = !show.on && ctx && ctx.headCouples && ctx.headCouples.size > 0;
+    for (const i of couple) live.setHidden(i, seated);
     live.update(t, (t * bpm) / 60, show.on);
   });
-  return { update() {}, dispose: () => { if (live) live.dispose(); } };
+  return { update() {}, dispose: () => { if (live) live.dispose(); if (ctx && ctx.floorCouples) ctx.floorCouples.delete(token); } };
 }
 
 /** Guests sitting on the chairs of a round table (animated quality levels only). */
@@ -268,12 +274,36 @@ function seatedGuests(root, p, id, animated, ctx) {
   animated.push((t) => {
     const quality = (ctx && (ctx.quality || (ctx.settings && ctx.settings.quality))) || 'high';
     const asset = quality !== 'low' ? guestsReady() : null;
-    if (asset && !live) { live = createAnimatedCrowd(people, dressed, asset, { lowDetail: true }); root.add(live.group); }
+    if (asset && !live) { live = createAnimatedCrowd(people, dressed, asset, { lowDetail: true, avatarsPerSex: 2, seed }); root.add(live.group); }
     if (!live) return;
     live.group.visible = !!asset;
     if (asset) live.update(t, (t * ((ctx && ctx.bpm) || 124)) / 60, false);
   });
   return { update() {}, dispose: () => { if (live) live.dispose(); } };
+}
+
+/** The bride and the groom on the two middle chairs of the head table, facing the guests. */
+function headCouple(root, p, id, animated, ctx) {
+  const seed = idSeed(id || 'head');
+  const seats = headCoupleSeats(p.width, p.depth);
+  const dressed = dressCouple(seed);
+  const token = {};
+  if (ctx) (ctx.headCouples ||= new Set()).add(token);
+  let live = null;
+  let show = null;
+  loadGuests();
+  animated.push((t, env) => {
+    const quality = (ctx && (ctx.quality || (ctx.settings && ctx.settings.quality))) || 'high';
+    const asset = quality !== 'low' ? guestsReady() : null;
+    if (asset && !live) { live = createAnimatedCrowd(seats, dressed, asset, { seed }); root.add(live.group); }
+    if (!live) return;
+    // While the show runs the couple is on the dance floor (when a crowd there has them).
+    show = showState(show, env && env.globals ? env.globals.showLevel : 1, (env && env.dt) || 0.016);
+    const dancing = show.on && ctx && ctx.floorCouples && ctx.floorCouples.size > 0;
+    live.group.visible = !!asset && !dancing;
+    if (asset) live.update(t, (t * ((ctx && ctx.bpm) || 124)) / 60, false);
+  });
+  return { update() {}, dispose: () => { if (live) live.dispose(); if (ctx && ctx.headCouples) ctx.headCouples.delete(token); } };
 }
 
 function mergeSimple(geos) {
@@ -663,6 +693,7 @@ export function createPropModel(prop, ctx) {
     case 'totem': root.add(lightTotem(p)); break;
     case 'headtable':
       buildHeadTable(root, p, ctx && ctx.decor, animated, ctx, idSeed(prop.id || 'head'));
+      if (Number(p.couple) > 0) extra = headCouple(root, p, prop.id, animated, ctx);
       break;
     case 'dancefloor': {
       // Black gloss panels with grooves (the floor reflection / finish comes on top).
