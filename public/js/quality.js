@@ -16,14 +16,16 @@ export function qualityLabels() {
  * lights: spot/point lights on at once (more = slower on every lit pixel)
  * shadows: spot lights that cast shadows; shadowTile: shadow map size per light
  * reflections: 'off' | 'env' (stronger env specular) | 'planar' (real mirror image, reflectionScale of the screen)
- * ao: ground-truth ambient occlusion; beamSteps: haze ray-march samples (gobo / shadowed beams)
+ * ao: ground-truth ambient occlusion (its depth also stops the haze at guests / truss);
+ * beamSteps: haze ray-march samples (gobo / shadowed beams); beamSamples: samples per open beam
+ * hazeNoise: drifting 3D noise (wisps) in the beams; cellBeams: one cone per head of a retro (else one per fixture)
  * particles: share of sparks / low fog particles; bloomScale: bloom buffer resolution; msaa: samples
  */
 export const QUALITY = {
-  low: { pixelRatio: 1, scale: 0.75, lights: 16, shadows: 0, shadowTile: 0, reflections: 'off', reflectionScale: 0, ao: false, beamSteps: 6, particles: 0.4, bloomScale: 0.5, msaa: 0, toneMapping: 'aces' },
-  medium: { pixelRatio: 1.25, scale: 1, lights: 28, shadows: 4, shadowTile: 512, reflections: 'env', reflectionScale: 0, ao: false, beamSteps: 10, particles: 0.7, bloomScale: 0.75, msaa: 2, toneMapping: 'aces' },
-  high: { pixelRatio: 2, scale: 1, lights: 40, shadows: 12, shadowTile: 1024, reflections: 'planar', reflectionScale: 0.5, ao: true, aoScale: 0.5, beamSteps: 16, particles: 1, bloomScale: 1, msaa: 4, toneMapping: 'aces' },
-  clip: { pixelRatio: 2, scale: 1, lights: 40, shadows: 20, shadowTile: 1024, reflections: 'planar', reflectionScale: 0.75, ao: true, aoScale: 1, beamSteps: 24, particles: 1, bloomScale: 1, msaa: 4, toneMapping: 'agx' },
+  low: { pixelRatio: 1, scale: 0.75, lights: 16, shadows: 0, shadowTile: 0, reflections: 'off', reflectionScale: 0, ao: false, beamSteps: 6, beamSamples: 3, hazeNoise: false, cellBeams: false, particles: 0.4, bloomScale: 0.5, msaa: 0, toneMapping: 'aces' },
+  medium: { pixelRatio: 1.25, scale: 1, lights: 28, shadows: 4, shadowTile: 512, reflections: 'env', reflectionScale: 0, ao: false, beamSteps: 10, beamSamples: 3, hazeNoise: true, cellBeams: false, particles: 0.7, bloomScale: 0.75, msaa: 2, toneMapping: 'aces' },
+  high: { pixelRatio: 2, scale: 1, lights: 40, shadows: 12, shadowTile: 1024, reflections: 'planar', reflectionScale: 0.5, ao: true, aoScale: 0.5, beamSteps: 16, beamSamples: 5, hazeNoise: true, cellBeams: true, particles: 1, bloomScale: 1, msaa: 4, toneMapping: 'aces' },
+  clip: { pixelRatio: 2, scale: 1, lights: 40, shadows: 20, shadowTile: 1024, reflections: 'planar', reflectionScale: 0.75, ao: true, aoScale: 1, beamSteps: 24, beamSamples: 8, hazeNoise: true, cellBeams: true, particles: 1, bloomScale: 1, msaa: 4, toneMapping: 'agx' },
 };
 
 export function qualityPreset(name) {

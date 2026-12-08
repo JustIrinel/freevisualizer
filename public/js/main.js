@@ -168,6 +168,7 @@ class App {
     const s = this.project.settings;
     Object.assign(this.vis.settings, {
       haze: s.haze, bloom: s.bloom, ambient: s.ambient, houseLight: s.houseLight, workLights: !!s.workLights, lightPower: s.lightPower, showLabels: s.showLabels,
+      hazeUniformity: s.hazeUniformity, airMotion: s.airMotion, nightShow: !!s.nightShow,
       quality: s.quality, showFps: !!s.showFps,
     });
     this.vis.applySettings();
