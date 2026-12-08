@@ -46,4 +46,5 @@ app can recolour them per guest. The MIT licence text of the Rocketbox avatars:
 > OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 `tools/vendor/three/` holds the three.js r170 FBX loader and its helpers (MIT, used only by the
-baker, not shipped in the app).
+baker, not shipped in the app); `tools/vendor/meshoptimizer/` holds the meshoptimizer 0.22.0
+simplifier (MIT, Copyright (c) 2016-2024 Arseny Kapoulkine), also used only by the baker.

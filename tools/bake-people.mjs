@@ -26,7 +26,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { SimplifyModifier } from 'three/addons/modifiers/SimplifyModifier.js';
+import { MeshoptSimplifier } from './vendor/meshoptimizer/meshopt_simplifier.module.js';
 import { FBXLoader } from './vendor/three/loaders/FBXLoader.js';
 import { fromHalf } from './repair-guest-clips.mjs';
 
@@ -445,45 +445,40 @@ function pack(av, skirt, slot) {
 }
 
 /** Edge-collapse simplification keeping every attribute of the surviving vertices (hair cards kept as they are). */
-function simplify(geo, targetTris, keep) {
+function simplify(geo, targetTris, keep, isHead = () => false) {
   const tris = geo.index.count / 3;
   if (tris <= targetTris) return geo;
   const idx = geo.index.array;
   const keepTris = []; const work = [];
   for (let t = 0; t < tris; t++) (keep(idx[t * 3]) ? keepTris : work).push(idx[t * 3], idx[t * 3 + 1], idx[t * 3 + 2]);
-  // Only the vertices the simplified part uses (the modifier keeps a vertex's original index in uv.x).
-  const used = [...new Set(work)];
+  // meshoptimizer only rewrites the index, so uvs, skinning and parts stay those of the original
+  // vertices; texture seams (same position, other uv) stay closed, and open borders (where the
+  // head, hands or skirt meet the body) are locked so no gap opens between the parts.
+  // The face gets its own share, so it keeps its features while the clothes go lighter.
+  // Long hair (kept whole) must not eat the budget of the face and body.
+  const goal = Math.max(Math.round(targetTris * 0.65), targetTris - keepTris.length / 3);
+  const pos = Float32Array.from(geo.attributes.position.array);
+  const face = []; const body = [];
+  for (let t = 0; t < work.length; t += 3) (isHead(work[t]) ? face : body).push(work[t], work[t + 1], work[t + 2]);
+  const faceGoal = Math.min(face.length / 3, Math.max(700, Math.round(goal * 0.35)));
+  const run = (list, n) => (list.length / 3 <= n ? list : Array.from(MeshoptSimplifier.simplify(Uint32Array.from(list), pos, 3, n * 3, 0.03, ['LockBorder'])[0]));
+  const index = [...run(face, faceGoal), ...run(body, goal - faceGoal), ...keepTris];
+  // Compact to the vertices still used.
+  const used = [...new Set(index)];
   const at = new Map(used.map((v, i) => [v, i]));
-  const P = geo.attributes.position.array;
-  const pos = new Float32Array(used.length * 3);
-  const id = new Float32Array(used.length * 2);
-  used.forEach((v, i) => { pos.set([P[v * 3], P[v * 3 + 1], P[v * 3 + 2]], i * 3); id[i * 2] = v; });
-  const tmp = new THREE.BufferGeometry();
-  tmp.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  tmp.setAttribute('uv', new THREE.BufferAttribute(id, 2));
-  tmp.setIndex(work.map((v) => at.get(v)));
-  const goal = Math.max(200, targetTris - keepTris.length / 3);
-  const remove = Math.max(0, Math.floor(used.length * (1 - goal / (work.length / 3))));
-  const simp = silence(() => new SimplifyModifier().modify(tmp, remove));
-  const ids = simp.attributes.uv;
   const out = new THREE.BufferGeometry();
-  const remap = new Map();
-  for (let i = 0; i < ids.count; i++) remap.set(i, Math.round(ids.getX(i)));
-  const keepVerts = [...new Set(keepTris)];
-  const all = [...Array(ids.count).keys()].map((i) => remap.get(i)).concat(keepVerts);
   for (const name of Object.keys(geo.attributes)) {
     const src = geo.attributes[name];
-    const arr = new Float32Array(all.length * src.itemSize);
-    all.forEach((o, i) => { for (let c = 0; c < src.itemSize; c++) arr[i * src.itemSize + c] = src.array[o * src.itemSize + c]; });
-    out.setAttribute(name, new THREE.BufferAttribute(arr, src.itemSize));
+    const arr = new src.array.constructor(used.length * src.itemSize);
+    used.forEach((o, i) => { for (let c = 0; c < src.itemSize; c++) arr[i * src.itemSize + c] = src.array[o * src.itemSize + c]; });
+    out.setAttribute(name, new THREE.BufferAttribute(arr, src.itemSize, src.normalized));
   }
-  const keepAt = new Map(keepVerts.map((v, i) => [v, ids.count + i]));
-  const sIdx = simp.index ? Array.from(simp.index.array) : [...Array(ids.count).keys()];
-  out.setIndex(sIdx.concat(keepTris.map((v) => keepAt.get(v))));
-  return mergeVertices(out, 1e-5);
+  out.setIndex(index.map((v) => at.get(v)));
+  return out;
 }
 
 // ------------------------------------------------------------------ main
+await MeshoptSimplifier.ready;
 const joints = { male: mannequinJoints('male'), female: mannequinJoints('female') };
 for (const [sx, j] of Object.entries(joints)) {
   for (const need of ['spine_02', 'spine_03', 'neck_01', 'Head', 'upperarm_l', 'lowerarm_l', 'hand_l', 'middle_01_l', 'pinky_01_l', 'thigh_l', 'calf_l', 'foot_l']) {
@@ -591,7 +586,7 @@ avatars.forEach((av, i) => {
   emit(id, hi, common);
   const loSrc = pack(av, null, slots[i]);
   // Hair cards stay as they are (a simplified card loses its shape and its alpha).
-  const lo = simplify(loSrc, LO_TRIS, (v) => loSrc.attributes.uv.getY(v) < HAIR_V);
+  const lo = simplify(loSrc, LO_TRIS, (v) => loSrc.attributes.uv.getY(v) < HAIR_V, (v) => (loSrc.attributes.uv.getX(v) * 2) % 1 >= 0.5);
   emit(`${id}Lo`, lo, { ...common, skirt: false, lod: id });
   console.log(id, av.name, 'tris', bodies[id].triangles, 'lo', bodies[`${id}Lo`].triangles, 'height', height.toFixed(3), 'gain', gains.gain.map((g) => g.toFixed(2)).join('/'));
   if (id === BRIDE_FROM) {

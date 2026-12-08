@@ -53,12 +53,12 @@ function saveStreamed(req, dir, ext, limit) {
     const hash = crypto.createHash('sha1');
     let size = 0;
     let done = false;
+    // The temporary file is gone before the answer goes out (the stream may still be opening it).
     const fail = (err) => {
       if (done) return;
       done = true;
+      out.once('close', () => { fs.rm(tmp, { force: true }, () => reject(err)); });
       out.destroy();
-      fs.rm(tmp, { force: true }, () => {});
-      reject(err);
     };
     req.on('data', (c) => {
       if (done) return;
@@ -72,7 +72,7 @@ function saveStreamed(req, dir, ext, limit) {
       out.end(() => {
         if (done) return;
         done = true;
-        if (!size) { fs.rm(tmp, { force: true }, () => {}); resolve({ file: null, size: 0 }); return; }
+        if (!size) { fs.rm(tmp, { force: true }, () => resolve({ file: null, size: 0 })); return; }
         const file = `${hash.digest('hex')}.${ext}`;
         const dest = path.join(dir, file);
         try {
@@ -80,8 +80,7 @@ function saveStreamed(req, dir, ext, limit) {
           else fs.renameSync(tmp, dest);
           resolve({ file, size });
         } catch (err) {
-          fs.rm(tmp, { force: true }, () => {});
-          reject(err);
+          fs.rm(tmp, { force: true }, () => reject(err));
         }
       });
     });
