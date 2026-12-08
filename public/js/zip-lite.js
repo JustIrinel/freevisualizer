@@ -1,5 +1,6 @@
-// Minimal ZIP reader (stored + deflate) for .gdtf files, using the platform's
-// DecompressionStream. Works in modern browsers, Electron and Node 18+.
+// Minimal ZIP reader (stored + deflate) for .gdtf files and venue scans (MatterPak),
+// using the platform's DecompressionStream. ZIP64 (archives or entries over 4 GB /
+// 65 535 files) is read too. Works in modern browsers, Electron and Node 18+.
 
 import { tr } from './i18n.js';
 
@@ -12,19 +13,44 @@ export function readZip(buffer) {
     if (view.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
   }
   if (eocd < 0) throw new Error(tr('Fișierul nu este o arhivă validă (ZIP/GDTF)'));
-  const count = view.getUint16(eocd + 10, true);
+  let count = view.getUint16(eocd + 10, true);
   let p = view.getUint32(eocd + 16, true);
+  const u64 = (at) => Number(view.getBigUint64(at, true));
+  // ZIP64: the locator sits right before the classic end record and points to the 64-bit one.
+  if ((count === 0xffff || p === 0xffffffff) && eocd >= 20 && view.getUint32(eocd - 20, true) === 0x07064b50) {
+    const rec = u64(eocd - 20 + 8);
+    if (view.getUint32(rec, true) === 0x06064b50) {
+      count = u64(rec + 32);
+      p = u64(rec + 48);
+    }
+  }
   const files = new Map();
   const dec = new TextDecoder();
   for (let k = 0; k < count; k++) {
     if (view.getUint32(p, true) !== 0x02014b50) break;
     const method = view.getUint16(p + 10, true);
-    const compSize = view.getUint32(p + 20, true);
+    let compSize = view.getUint32(p + 20, true);
+    const size = view.getUint32(p + 24, true);
     const nameLen = view.getUint16(p + 28, true);
     const extraLen = view.getUint16(p + 30, true);
     const commentLen = view.getUint16(p + 32, true);
-    const localOffset = view.getUint32(p + 42, true);
+    let localOffset = view.getUint32(p + 42, true);
     const name = dec.decode(bytes.subarray(p + 46, p + 46 + nameLen));
+    if (compSize === 0xffffffff || size === 0xffffffff || localOffset === 0xffffffff) {
+      // ZIP64 extra field (id 1): only the values that are 0xFFFFFFFF above, in this order.
+      for (let e = p + 46 + nameLen; e + 4 <= p + 46 + nameLen + extraLen;) {
+        const id = view.getUint16(e, true);
+        const len = view.getUint16(e + 2, true);
+        if (id === 1) {
+          let q = e + 4;
+          if (size === 0xffffffff) q += 8;
+          if (compSize === 0xffffffff) { compSize = u64(q); q += 8; }
+          if (localOffset === 0xffffffff) localOffset = u64(q);
+          break;
+        }
+        e += 4 + len;
+      }
+    }
     p += 46 + nameLen + extraLen + commentLen;
     files.set(name, async () => {
       const lnameLen = view.getUint16(localOffset + 26, true);
