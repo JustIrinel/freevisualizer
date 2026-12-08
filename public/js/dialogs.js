@@ -767,7 +767,9 @@ export async function settingsDialog(app) {
     h('label', { class: 'inline' }, fps, tr('Arată FPS-ul în colțul imaginii')),
     field(tr('Lumina din sală (candelabre, ambient)'), range('houseLight', 0, 1, 0.01)),
     field(tr('Putere lumină pe suprafețe (podea/pereți)'), range('lightPower', 0, 3, 0.05)),
-    field(tr('Haze / fum'), range('haze', 0, 1, 0.01)),
+    field(tr('Densitate fum'), range('haze', 0, 1, 0.01)),
+    field(tr('Uniformitate'), range('hazeUniformity', 0, 1, 0.01), tr('0 = fâșii de fum care se mișcă prin fascicule, 1 = fum uniform')),
+    field(tr('Mișcare aer'), range('airMotion', 0, 1, 0.01), tr('Cât de repede trece fumul prin fascicule (ventilație, uși deschise)')),
     field('Glow (bloom)', range('bloom', 0, 2, 0.01)),
   );
   await openModal(tr('Setări'), content, [

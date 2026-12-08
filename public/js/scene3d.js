@@ -11,7 +11,10 @@ import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { buildVenue } from './venue3d.js';
-import { createFixtureModel, roomUniforms, beamQuality } from './fixtures3d.js';
+import { createFixtureModel, roomUniforms, beamQuality, hazeUniforms, depthUniforms, beamDepthSource } from './fixtures3d.js';
+import { hazeNoiseTexture, AIR_VELOCITY } from './haze-noise.js';
+import { extinction } from './photometry.js';
+import { nightShowScene } from './night-show.js';
 import { createPropModel } from './props3d.js';
 import { tripodParams, tripodMount, caseTop, totemParams, totemMount } from './prop-layout.js';
 import { viewAxes, chooseLockAxis, dragDelta, wheelTurn } from './drag-math.js';
@@ -156,7 +159,7 @@ export class Visualizer {
     this.onWheelRotate = () => {}; // (degrees) – Alt + mouse wheel over the scene
     this.hoverInfo = () => null;   // (id) → { ids, locked, label } for the hover highlight
     this.lockedIds = new Set();
-    this.settings = { haze: 0.5, bloom: 0.9, ambient: 0.25, houseLight: 0.3, workLights: false, lightPower: 1, showLabels: false, snap: true, quality: DEFAULT_QUALITY, showFps: false };
+    this.settings = { haze: 0.5, hazeUniformity: 0.5, airMotion: 0.3, nightShow: false, bloom: 0.9, ambient: 0.25, houseLight: 0.3, workLights: false, lightPower: 1, showLabels: false, snap: true, quality: DEFAULT_QUALITY, showFps: false };
     this.lightPool = new Set();
     this.maxLights = MAX_LIGHTS;
     this.qualityOverride = null; // 'clip' while a video is recorded
@@ -340,6 +343,11 @@ export class Visualizer {
     this._poolTimer = 0;
     if (this._poolCapped || this.lightPool.size > this.maxLights) this._poolCapped = true;
     beamQuality.uSteps.value = q.beamSteps;
+    // Open beams: samples along the chord; wisps of 3D noise from Medie up (Scăzută stays cheap).
+    hazeUniforms.uPlainSteps.value = q.beamSamples || 3;
+    hazeUniforms.uHazeNoise.value = q.hazeNoise ? 1 : 0;
+    if (q.hazeNoise && !hazeUniforms.uNoise.value) hazeUniforms.uNoise.value = hazeNoiseTexture();
+    this.ctx.mergeCellBeams = !q.cellBeams;
     Particles.budget = q.particles;
     this._bloomScale = q.bloomScale;
     // Shadows: one atlas, as many lights as the GPU's varyings allow.
@@ -393,6 +401,9 @@ export class Visualizer {
     }
     this.composer.addPass(this.bloom);
     this.composer.addPass(this.outputPass);
+    // The AO pass renders the scene depth anyway: beams stop where it says (guests, truss).
+    depthUniforms.uDepth.value = this.gtao ? this.gtao.depthTexture : null;
+    beamDepthSource.camera = this.camera;
   }
 
   /** Floors: planar reflection (Înaltă / Clip), stronger env-map gloss (Medie) or as built (Scăzută). */
@@ -445,6 +456,7 @@ export class Visualizer {
     this.composer.setSize(w, h);
     const buf = this.renderer.getDrawingBufferSize(new THREE.Vector2());
     this.reflection.setSize(buf.x, buf.y);
+    depthUniforms.uDepthSize.value.set(Math.max(1, buf.x), Math.max(1, buf.y));
     this.labels.setSize(this.container.clientWidth || 1, this.container.clientHeight || 1);
   }
 
@@ -533,16 +545,18 @@ export class Visualizer {
     // Glow only around real highlights (lenses, hot spots), not a veil over the whole picture.
     // (v1.8 strength and radius: the glowing lenses stay; the floors' highlight knee in reflections.js
     // keeps light pools on glossy floors from turning into blobs.)
+    // „Show de noapte”: darker room and smaller, tighter lens halos.
+    const night = nightShowScene(!!s.nightShow);
     this.bloom.strength = s.bloom * (1 - h * 0.4);
-    this.bloom.radius = 0.5;
+    this.bloom.radius = night.bloomRadius;
     // Lit surfaces are soft-limited to ~2.4 (patchHighlightKnee): lenses / LEDs (emissive 4–12) glow, floors barely.
-    this.bloom.threshold = 1.3 + h * 0.45;
+    this.bloom.threshold = 1.3 + h * 0.45 + night.bloomThreshold;
     this.bloom.enabled = s.bloom > 0.01;
-    this.hemi.intensity = 0.03 + h * 0.8 + (s.workLights ? 0.45 : 0);
+    this.hemi.intensity = (0.03 + h * 0.8 + (s.workLights ? 0.45 : 0)) * night.ambient;
     this.workLight.intensity = s.workLights ? 1.5 : h * 0.25;
-    this.scene.environmentIntensity = 0.04 + h * 0.4 + (s.workLights ? 0.2 : 0);
+    this.scene.environmentIntensity = (0.04 + h * 0.4 + (s.workLights ? 0.2 : 0)) * night.environment;
     if (this.venue) this.venue.setHouse(h);
-    const dark = new THREE.Color(0x030305);
+    const dark = new THREE.Color(0x030305).multiplyScalar(night.background);
     const lit = new THREE.Color(0x2b2724);
     const c = dark.lerp(lit, h);
     this.scene.background.copy(c);
@@ -1431,6 +1445,21 @@ export class Visualizer {
     if (this.settings.showFps) this.fpsDiv.textContent = `${Math.round(fps)} fps · ${qualityLabels()[this.qualityName()]}`;
   }
 
+  /** Haze in the beams: density → extinction, uniformity, the noise drifting with the air. */
+  _updateHaze(dt, density) {
+    const s = this.settings;
+    const clamp01 = (v, d) => (Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : d);
+    const hu = hazeUniforms;
+    hu.uExtinction.value = extinction(density);
+    hu.uUniformity.value = clamp01(s.hazeUniformity, 0.5);
+    const k = clamp01(s.airMotion, 0.3) * dt * hu.uNoiseScale.value;
+    const o = hu.uNoiseOffset.value;
+    // The pattern moves with the air (offset wraps: the noise tiles).
+    o.set((o.x - AIR_VELOCITY[0] * k) % 1, (o.y - AIR_VELOCITY[1] * k) % 1, (o.z - AIR_VELOCITY[2] * k) % 1);
+    depthUniforms.uCamNear.value = this.camera.near;
+    depthUniforms.uCamFar.value = this.camera.far;
+  }
+
   // ------------------------------------------------------------ frame
   /**
    * @param states Map(id -> fixture state) computed from DMX
@@ -1474,6 +1503,7 @@ export class Visualizer {
       showLevel: Math.min(1, showMax / 3),
     };
     this.scene.fog.density = (0.006 + haze * 0.012) * (1 - this.houseLevel() * 0.6);
+    this._updateHaze(dt, haze);
 
     for (const o of this.objects.values()) {
       if (o.type !== 'fixture') continue;
@@ -1500,6 +1530,8 @@ export class Visualizer {
     // Matrices once per frame, not again in every render pass.
     this.scene.updateMatrixWorld();
     this.camera.updateMatrixWorld();
+    // Beams end at the floor / walls / ceiling (shorter cones = fewer pixels of haze to shade).
+    for (const o of this.objects.values()) if (o.type === 'fixture') for (const b of o.model.beams) b.fit();
     this.scene.matrixWorldAutoUpdate = false;
     if (this.reflection.enabled) {
       const hide = [this.transform.getHelper(), this._placing?.ghost, this._hover?.helper, ...this.selHelpers.flatMap((h) => [h.helper, h.arrow])];

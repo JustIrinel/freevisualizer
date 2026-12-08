@@ -10,6 +10,7 @@ import { FLOOR_FINISHES, floorFinishLabels } from './quality.js';
 import { recordDialog } from './recorder.js';
 import { tr, tp, lang, setLang } from './i18n.js';
 import { exactGroup, groupMembers } from './groups.js';
+import { nightShowPatch } from './night-show.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -104,6 +105,7 @@ export function bindStatic(app) {
     renderLightControls(app);
   });
   $('workLightsBtn').addEventListener('click', () => { app.setSetting('workLights', !app.project.settings.workLights); renderLightControls(app); });
+  $('nightShowBtn').addEventListener('click', () => toggleNightShow(app));
   const haze = $('hazeSlider');
   haze.value = app.project.settings.haze;
   haze.addEventListener('input', () => app.setSetting('haze', parseFloat(haze.value)));
@@ -139,6 +141,21 @@ function renderLightControls(app) {
   const s = app.project.settings;
   $('houseSlider').value = s.workLights ? 1 : s.houseLight ?? 0.3;
   $('workLightsBtn').classList.toggle('active', !!s.workLights);
+  $('nightShowBtn').classList.toggle('active', !!s.nightShow);
+}
+
+/** „Show de noapte”: the party look in one click; the second click restores the view. */
+export function toggleNightShow(app) {
+  const s = app.project.settings;
+  const patch = nightShowPatch(s, !s.nightShow);
+  const keys = Object.keys(patch);
+  if (!keys.length) return;
+  for (const k of keys) s[k] = patch[k];
+  app.setSetting('nightShow', !!s.nightShow); // applies everything and saves
+  $('hazeSlider').value = s.haze;
+  $('bloomSlider').value = s.bloom;
+  renderLightControls(app);
+  toast(s.nightShow ? tr('Show de noapte: luminile din sală stinse, fum 70%.') : tr('Vederea de dinainte de Show de noapte a revenit.'), 'info', 2500);
 }
 
 // ------------------------------------------------------------------ render

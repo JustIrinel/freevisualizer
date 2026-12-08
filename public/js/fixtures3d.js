@@ -10,6 +10,10 @@ import {
 } from './fixture-parts.js';
 import { applyModel } from './models3d.js';
 import { ProjectionTexture, projectionLayout } from './gobos.js';
+import {
+  fixturePhotometry, beamShape, beamLevel, candelaAt, lightIntensity, spotCone, legacyPointCandela,
+  profileExponent, coverTan, profileWidth, DEFAULT_FIELD_RATIO,
+} from './photometry.js';
 
 const _v1 = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
@@ -18,7 +22,7 @@ const BEAM_LENGTH = 22;
 const PRISM_BEAMS = 16;
 const GOBO_TYPES = new Set(['gobo', 'gobo2', 'goboRot', 'gobo2Rot', 'prism', 'prism2', 'prismRot', 'prism2Rot', 'frost']);
 
-// Room bounds shared by every beam so beams fade out at walls and ceiling.
+// Room bounds shared by every beam: the haze stops at the floor, the walls and the ceiling.
 export const roomUniforms = {
   uRoomMin: { value: new THREE.Vector3(-1000, 0, -1000) },
   uRoomMax: { value: new THREE.Vector3(1000, 1000, 1000) },
@@ -30,31 +34,74 @@ export const beamQuality = {
 };
 const MAX_BEAM_STEPS = 32;
 
+// The haze itself, shared by every beam (Visualizer.render / applyQuality):
+// samples per open beam, 3D noise (wisps, drifting with the air), density
+// uniformity, Beer–Lambert extinction and the Henyey–Greenstein phase.
+export const hazeUniforms = {
+  uPlainSteps: { value: 4 },
+  uHazeNoise: { value: 0 },
+  uNoise: { value: null },
+  uNoiseOffset: { value: new THREE.Vector3() },
+  uNoiseScale: { value: 1 / 4.5 }, // one noise tile = 4.5 m of haze
+  uUniformity: { value: 0.5 },
+  uExtinction: { value: 0.02 },
+  uPhaseG: { value: 0.55 },
+};
+
+// Scene depth (the AO pass's depth texture) so the haze stops at guests and the truss.
+export const depthUniforms = {
+  uDepth: { value: null },
+  uDepthSize: { value: new THREE.Vector2(1, 1) },
+  uCamNear: { value: 0.05 },
+  uCamFar: { value: 300 },
+};
+/** Which camera the depth texture belongs to (other renders, e.g. the floor mirror, don't use it). */
+export const beamDepthSource = { camera: null };
+
+// Brightness normalisation: a beam seen from the side, 3 m from the lens, has
+// the level its model asks for (the old units: two faces × the old length fade).
+const NORM_DIST = 3;
+const CORE2 = 0.25; // soft core (m²) so the haze right at the lens doesn't explode (1/r²)
+const EXT_REF = 11; // metres of haze (lens → 3 m → camera) at which extinction is normalised out
+const LEGACY_LEVEL = 2 * Math.pow(1 - NORM_DIST / BEAM_LENGTH, 1.7);
+const NORM_R = NORM_DIST / (NORM_DIST * NORM_DIST + CORE2);
+const MAX_COVER_TAN = Math.tan(THREE.MathUtils.degToRad(85));
+// The drawn cone ends where the profile is down to 4 % (faded to 0 at its edge).
+const COVER_LEVEL = 0.04;
+// Brightest a beam can get (soft limit), just under the bloom threshold: only lenses glow.
+const BEAM_MAX_RADIANCE = 1.2;
+
 const beamVertex = /* glsl */ `
   varying vec3 vLocal;
-  varying vec3 vNormalV;
-  varying vec3 vViewPos;
   varying vec3 vWorld;
   varying vec3 vCamLocal;
+  varying vec3 vApex;
+  varying float vViewDepth;
   void main() {
     vLocal = position;
     vWorld = (modelMatrix * vec4(position, 1.0)).xyz;
-    vNormalV = normalize(normalMatrix * normal);
+    vApex = (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
     vec4 mv = modelViewMatrix * vec4(position, 1.0);
-    vViewPos = -mv.xyz;
+    vViewDepth = -mv.z;
     vCamLocal = (inverse(modelMatrix) * vec4(cameraPosition, 1.0)).xyz;
     gl_Position = projectionMatrix * mv;
   }
 `;
 
-// With a gobo / prism the cone is ray-marched through the fixture's projection
-// texture, so the pattern shows in the haze as real "fingers" of light.
-// When the fixture's light casts a shadow, the march also reads that light's
-// shadow map: the haze stops where a guest, the truss or the booth blocks it.
+// Single scattering along the view ray's chord through the cone, for every beam:
+//   L = σ · phase · ∫ I(θ) / r² · T dt
+// I(θ): the radial profile (bright core, 50 % at the beam angle, 10 % at the
+// field angle) or, with a gobo / prism, the fixture's projection texture, so the
+// pattern shows in the haze as real "fingers" of light. The chord is cut by the
+// room (floor, walls, ceiling), by the scene depth (guests, truss) when the AO
+// pass has one, and by the light's shadow map when the fixture casts shadows.
 const beamFragment = /* glsl */ `
   #include <packing>
   uniform vec3 uColor;
   uniform float uIntensity;
+  uniform vec2 uSize;
+  uniform float uProfileK;
+  uniform float uProfileN;
   uniform float uUseMap;
   uniform sampler2D uMap;
   uniform mat4 uToLight;
@@ -62,16 +109,29 @@ const beamFragment = /* glsl */ `
   uniform vec3 uRoomMin;
   uniform vec3 uRoomMax;
   uniform int uSteps;
+  uniform int uPlainSteps;
   uniform float uUseShadow;
   uniform sampler2D uShadowMap;
   uniform mat4 uShadowMatrix;
   uniform vec4 uShadowTile;
   uniform float uShadowTexel;
+  uniform float uHazeNoise;
+  uniform highp sampler3D uNoise;
+  uniform vec3 uNoiseOffset;
+  uniform float uNoiseScale;
+  uniform float uUniformity;
+  uniform float uExtinction;
+  uniform float uPhaseG;
+  uniform float uUseDepth;
+  uniform sampler2D uDepth;
+  uniform vec2 uDepthSize;
+  uniform float uCamNear;
+  uniform float uCamFar;
   varying vec3 vLocal;
-  varying vec3 vNormalV;
-  varying vec3 vViewPos;
   varying vec3 vWorld;
   varying vec3 vCamLocal;
+  varying vec3 vApex;
+  varying float vViewDepth;
   float sampleProj(vec3 p) {
     vec3 l = (uToLight * vec4(p, 1.0)).xyz;
     vec2 uv = 0.5 + 0.5 * vec2(l.x, l.z) / (max(l.y, 1e-4) * uFieldTan);
@@ -86,56 +146,89 @@ const beamFragment = /* glsl */ `
     vec2 uv = uShadowTile.xy + clamp(s.xy, vec2(uShadowTexel), vec2(1.0 - uShadowTexel)) * uShadowTile.zw;
     return step(s.z - 0.0015, unpackRGBAToDepth(texture2D(uShadowMap, uv)));
   }
+  // Henyey–Greenstein without the 1/4π (only ratios are used).
+  float hg(float c, float g) {
+    float d = max(1e-4, 1.0 + g * g - 2.0 * g * c);
+    return (1.0 - g * g) / (d * sqrt(d));
+  }
   void main() {
-    vec3 lo = smoothstep(uRoomMin, uRoomMin + vec3(0.35, 0.02, 0.35), vWorld);
-    vec3 hi = smoothstep(uRoomMax, uRoomMax - vec3(0.35, 0.8, 0.35), vWorld);
-    float clip = lo.x * lo.y * lo.z * hi.x * hi.y * hi.z;
-    if (clip <= 0.0) discard;
-    float along = clamp(vLocal.y, 0.0, 1.0);
-    float fall = pow(1.0 - along, 1.7);
-    float start = smoothstep(0.0, 0.015, along);
-    float edge = abs(dot(normalize(vNormalV), normalize(vViewPos)));
-    edge = pow(edge, 1.6);
-    float g = 1.0;
-    if (uUseMap > 0.5 || uUseShadow > 0.5) {
-      // Chord of the view ray through the unit cone x² + z² = y², 0 < y < 1.
-      vec3 ro = vCamLocal;
-      vec3 rd = vLocal - vCamLocal; // the fragment is at t = 1
-      float a = rd.x * rd.x + rd.z * rd.z - rd.y * rd.y;
-      float c = ro.x * ro.x + ro.z * ro.z - ro.y * ro.y;
-      bool camInside = c < 0.0 && ro.y > 0.0 && ro.y < 1.0;
-      float t0 = 1.0; float t1 = 1.0;
-      float tOther = abs(a) > 1e-6 ? c / a : 1.0;
-      float tCap = abs(rd.y) > 1e-6 ? (1.0 - ro.y) / rd.y : 1e6;
-      float tApex = abs(rd.y) > 1e-6 ? -ro.y / rd.y : 1e6;
-      if (camInside) {
-        if (gl_FrontFacing) discard;
-        t0 = 0.0; t1 = 1.0;
-      } else if (gl_FrontFacing) {
-        t1 = 1e6;
-        if (tOther > 1.0001) t1 = min(t1, tOther);
-        if (tCap > 1.0001) t1 = min(t1, tCap);
-        if (tApex > 1.0001) t1 = min(t1, tApex);
-        if (t1 > 1e5) t1 = 1.0;
-      } else {
-        discard;
-      }
-      float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-      float sum = 0.0;
-      float steps = float(max(uSteps, 1));
-      for (int i = 0; i < ${MAX_BEAM_STEPS}; i++) {
-        if (i >= uSteps) break;
-        float t = mix(t0, t1, (float(i) + n) / steps);
-        vec3 p = ro + rd * t;
-        float v = uUseMap > 0.5 ? sampleProj(p) : 1.0;
-        if (uUseShadow > 0.5 && v > 0.0) v *= sampleShadow(p);
-        sum += v;
-      }
-      // One face instead of two: twice the old per-face brightness.
-      g = 2.0 * sum / steps;
+    // Chord of the view ray through the unit cone x² + z² = y², 0 < y < 1.
+    vec3 ro = vCamLocal;
+    vec3 rd = vLocal - vCamLocal; // the fragment is at t = 1
+    float a = rd.x * rd.x + rd.z * rd.z - rd.y * rd.y;
+    float c = ro.x * ro.x + ro.z * ro.z - ro.y * ro.y;
+    bool camInside = c < 0.0 && ro.y > 0.0 && ro.y < 1.0;
+    float t0 = 1.0; float t1 = 1.0;
+    float tOther = abs(a) > 1e-6 ? c / a : 1.0;
+    float tCap = abs(rd.y) > 1e-6 ? (1.0 - ro.y) / rd.y : 1e6;
+    float tApex = abs(rd.y) > 1e-6 ? -ro.y / rd.y : 1e6;
+    if (camInside) {
+      if (gl_FrontFacing) discard;
+      t0 = 0.0; t1 = 1.0;
+    } else if (gl_FrontFacing) {
+      t1 = 1e6;
+      if (tOther > 1.0001) t1 = min(t1, tOther);
+      if (tCap > 1.0001) t1 = min(t1, tCap);
+      if (tApex > 1.0001) t1 = min(t1, tApex);
+      if (t1 > 1e5) t1 = 1.0;
+    } else {
+      // Seen from outside, a back face only counts for rays that came in through the open end.
+      vec3 q = ro + rd * tCap;
+      if (tCap <= 0.0 || tCap >= 1.0 || dot(q.xz, q.xz) >= 1.0) discard;
+      t0 = tCap; t1 = 1.0;
     }
-    vec3 col = uColor * uIntensity * fall * start * edge * g * clip;
-    gl_FragColor = vec4(col, 1.0);
+    // The same ray in the world: cut by the room box and by the scene depth.
+    vec3 wd = vWorld - cameraPosition;
+    vec3 inv = 1.0 / (sign(wd) * max(abs(wd), vec3(1e-6)) + vec3(1e-12));
+    vec3 tA = (uRoomMin - cameraPosition) * inv;
+    vec3 tB = (uRoomMax - cameraPosition) * inv;
+    vec3 tn = min(tA, tB);
+    vec3 tf = max(tA, tB);
+    t0 = max(t0, max(max(tn.x, tn.y), tn.z));
+    t1 = min(t1, min(min(tf.x, tf.y), tf.z));
+    if (uUseDepth > 0.5) {
+      float sceneZ = -perspectiveDepthToViewZ(texture2D(uDepth, gl_FragCoord.xy / uDepthSize).x, uCamNear, uCamFar);
+      t1 = min(t1, sceneZ / max(vViewDepth, 1e-4));
+    }
+    if (t1 <= t0) discard;
+    float wlen = length(wd);
+    float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    int steps = (uUseMap > 0.5 || uUseShadow > 0.5) ? uSteps : uPlainSteps;
+    float fs = float(max(steps, 1));
+    float dt = (t1 - t0) / fs;
+    float sum = 0.0;
+    for (int i = 0; i < ${MAX_BEAM_STEPS}; i++) {
+      if (i >= steps) break;
+      float t = t0 + dt * (float(i) + n);
+      vec3 p = ro + rd * t;
+      if (p.y <= 1e-4) continue;
+      float u2 = dot(p.xz, p.xz) / (p.y * p.y); // 1 = edge of the drawn cone
+      float v;
+      if (uUseMap > 0.5) v = sampleProj(p);
+      else v = exp2(-pow(u2 * uProfileK, uProfileN * 0.5)) * (1.0 - smoothstep(0.6, 1.0, u2));
+      if (uUseShadow > 0.5 && v > 0.0) v *= sampleShadow(p);
+      vec3 lw = vec3(p.x * uSize.x, p.y * uSize.y, p.z * uSize.x);
+      sum += v / (dot(lw, lw) + ${CORE2.toFixed(3)});
+    }
+    // Middle of the chord: haze density (wisps of noise drifting with the air; the
+    // wisps are larger than a chord, one sample is enough), forward scattering
+    // (brighter when looking towards the fixture, 1 from the side) and Beer–Lambert,
+    // lens → here → camera (normalised at ${EXT_REF} m).
+    vec3 pm = cameraPosition + wd * (0.5 * (t0 + t1));
+    if (uHazeNoise > 0.5) {
+      float nz = texture(uNoise, pm * uNoiseScale + uNoiseOffset).r;
+      sum *= mix(2.0 * smoothstep(0.15, 0.85, nz), 1.0, uUniformity);
+    }
+    vec3 toLens = pm - vApex;
+    float dLens = length(toLens);
+    float phase = hg(dot(toLens / max(dLens, 1e-4), normalize(cameraPosition - pm)), uPhaseG) / hg(0.0, uPhaseG);
+    float ext = exp(-uExtinction * (dLens + 0.5 * (t0 + t1) * wlen - ${EXT_REF.toFixed(1)}));
+    sum *= phase * ext;
+    float L = uIntensity * sum * dt * wlen;
+    // Looking down a beam the haze adds up to a glare: soft-limit it (hue kept)
+    // so it reads as a bright core instead of washing the picture out through the bloom.
+    L = L * inversesqrt(1.0 + L * L * ${(1 / (BEAM_MAX_RADIANCE * BEAM_MAX_RADIANCE)).toFixed(4)});
+    gl_FragColor = vec4(uColor * L, 1.0);
   }
 `;
 
@@ -150,14 +243,19 @@ function getUnitCone() {
 }
 
 const _yAxis = new THREE.Vector3(0, 1, 0);
+const _m1 = new THREE.Matrix4();
+const FIT_RAYS = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]];
 
-/** Volumetric-looking additive cone, apex at origin, pointing +Y. */
+/** Volumetric beam in the haze: additive cone, apex at origin, pointing +Y. */
 export class Beam {
   constructor() {
     this.material = new THREE.ShaderMaterial({
       uniforms: {
         uColor: { value: new THREE.Color(1, 1, 1) },
         uIntensity: { value: 0 },
+        uSize: { value: new THREE.Vector2(1, 1) },
+        uProfileK: { value: 1 },
+        uProfileN: { value: 2 },
         uUseMap: { value: 0 },
         uMap: { value: null },
         uToLight: { value: new THREE.Matrix4() },
@@ -167,15 +265,19 @@ export class Beam {
         uShadowMatrix: { value: new THREE.Matrix4() },
         uShadowTile: { value: new THREE.Vector4(0, 0, 1, 1) },
         uShadowTexel: { value: 0.002 },
+        uUseDepth: { value: 0 },
         ...roomUniforms,
         ...beamQuality,
+        ...hazeUniforms,
+        ...depthUniforms,
       },
       vertexShader: beamVertex,
       fragmentShader: beamFragment,
       transparent: true,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
-      side: THREE.DoubleSide,
+      side: THREE.FrontSide,
+      forceSinglePass: true,
     });
     this.mesh = new THREE.Mesh(getUnitCone(), this.material);
     this.mesh.raycast = () => {};
@@ -185,9 +287,17 @@ export class Beam {
     this.material.uniforms.uToLight.value = this.mesh.matrix;
     this.shadowLight = null;
     // Right before drawing (matrices and the light's shadow are up to date): cone → shadow map.
-    this.mesh.onBeforeRender = () => {
-      const light = this.shadowLight;
+    this.mesh.onBeforeRender = (renderer, scene, camera) => {
       const u = this.material.uniforms;
+      // Only the faces the chord starts on: outside → front faces, inside the cone → back
+      // faces, beyond its open end → both (half the fragments of a double-sided cone).
+      _m1.copy(this.mesh.matrixWorld).invert();
+      _v2.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(_m1);
+      const side = _v2.y > 0 && _v2.y < 1 && _v2.x * _v2.x + _v2.z * _v2.z < _v2.y * _v2.y ? THREE.BackSide
+        : _v2.y >= 1 ? THREE.DoubleSide : THREE.FrontSide;
+      if (this.material.side !== side) this.material.side = side;
+      u.uUseDepth.value = depthUniforms.uDepth.value && camera === beamDepthSource.camera ? 1 : 0;
+      const light = this.shadowLight;
       const on = !!(light && light.castShadow && light.shadow.map && light.userData.shadowTile);
       u.uUseShadow.value = on ? 1 : 0;
       if (!on) return;
@@ -203,12 +313,69 @@ export class Beam {
     this.shadowLight = light || null;
   }
 
-  set(color, intensity, angleDeg, length = BEAM_LENGTH) {
-    const r = Math.tan(THREE.MathUtils.degToRad(Math.max(0.1, Math.min(170, angleDeg)) / 2)) * length;
+  /**
+   * @param intensity level: the brightness seen from the side 3 m from the lens (model units)
+   * @param angleDeg  beam angle (50 %); with a projection map: the cone of the map
+   * @param fieldDeg  field angle (10 %); 0 = beam × 1.6
+   */
+  set(color, intensity, angleDeg, length = BEAM_LENGTH, fieldDeg = 0) {
+    const u = this.material.uniforms;
+    const beamTan = Math.tan(THREE.MathUtils.degToRad(Math.max(0.1, Math.min(170, angleDeg)) / 2));
+    let cover; let n; let width;
+    if (u.uUseMap.value > 0.5) {
+      // The projection texture draws the profile; the cone is exactly the beam.
+      cover = beamTan; n = 2; width = 1.8 * beamTan;
+    } else {
+      const field = Math.min(175, fieldDeg > angleDeg ? fieldDeg : angleDeg * DEFAULT_FIELD_RATIO);
+      n = profileExponent(beamTan, Math.tan(THREE.MathUtils.degToRad(field / 2)));
+      cover = Math.min(MAX_COVER_TAN, coverTan(beamTan, n, COVER_LEVEL));
+      width = profileWidth(beamTan, n);
+    }
+    this.cover = cover;
+    this.length = length;
+    const r = cover * length;
     this.mesh.scale.set(r, length, r);
-    this.material.uniforms.uColor.value.setRGB(color[0], color[1], color[2]);
-    this.material.uniforms.uIntensity.value = intensity;
+    u.uSize.value.set(r, length);
+    // Profile in the shader: 2^-(u²·K)^(n/2), u = 1 at the edge of the drawn cone.
+    u.uProfileK.value = (cover / beamTan) ** 2;
+    u.uProfileN.value = n;
+    u.uColor.value.setRGB(color[0], color[1], color[2]);
+    u.uIntensity.value = intensity * LEGACY_LEVEL / (width * NORM_R);
     this.mesh.visible = intensity > 0.002;
+  }
+
+  /**
+   * Shorten the cone to where it leaves the room (floor, walls, ceiling): fewer pixels
+   * to shade and no haze behind the floor. Needs this frame's world matrices.
+   */
+  fit() {
+    const m = this.mesh;
+    if (!m.visible || !m.parent || !this.length) return;
+    const lo = roomUniforms.uRoomMin.value;
+    const hi = roomUniforms.uRoomMax.value;
+    const e = m.matrixWorld.elements;
+    const o = [e[12], e[13], e[14]];
+    if (o[0] <= lo.x || o[1] <= lo.y || o[2] <= lo.z || o[0] >= hi.x || o[1] >= hi.y || o[2] >= hi.z) return;
+    const box = [[lo.x, hi.x], [lo.y, hi.y], [lo.z, hi.z]];
+    // The axis and four rays along the cone's edge; s = 1 is the end of the full-length cone.
+    let far = 0;
+    for (const [a, b] of FIT_RAYS) {
+      let s = Infinity;
+      for (let k = 0; k < 3; k++) {
+        const d = e[4 + k] + a * e[k] + b * e[8 + k];
+        if (Math.abs(d) < 1e-9) continue;
+        s = Math.min(s, ((d > 0 ? box[k][1] : box[k][0]) - o[k]) / d);
+      }
+      far = Math.max(far, s);
+    }
+    far = far * 1.1 + 0.3 / this.length;
+    if (!(far < 0.98)) return;
+    const len = this.length * far;
+    const r = this.cover * len;
+    m.scale.set(r, len, r);
+    m.updateMatrix();
+    m.matrixWorld.multiplyMatrices(m.parent.matrixWorld, m.matrix);
+    this.material.uniforms.uSize.value.set(r, len);
   }
 
   /** Sample a projection texture covering ±fieldTan around the parent's +Y (null = plain beam). */
@@ -245,11 +412,6 @@ function setLens(mat, color, intensity, boost = 5) {
   setGlow(mat, color, intensity, boost);
 }
 
-/** Beam brightness tuned per beam angle: narrow beams look denser. */
-function beamGain(angle, haze) {
-  return haze * Math.min(3, Math.max(0.3, 9 / Math.max(1, angle)));
-}
-
 class BaseModel {
   constructor(fixture, profile, ctx) {
     this.fixture = fixture;
@@ -260,10 +422,24 @@ class BaseModel {
     this.beams = [];
     this.light = null;
     this.label = null;
+    // Data-sheet photometry (lux at 2 m / lumens, field angle) or the per-model fallback.
+    this.photo = fixturePhotometry(profile);
+    this.shape = { beam: 25, field: 40 };
+  }
+
+  /**
+   * Level of the beams in the haze for the current zoom / frost (sets this.shape:
+   * beam and field angle to draw). factor = the model's old fallback tuning,
+   * share = part of the fixture's light in one beam (pixels of a bar).
+   */
+  beamGain(beamDeg, g, factor = 1, { frost = 0, share = 1 } = {}) {
+    this.shape = beamShape(this.photo, beamDeg, frost);
+    return g.haze * beamLevel(this.photo, this.shape.beam, this.shape.field, { factor, share });
   }
 
   createLight(angleDeg) {
-    const light = new THREE.SpotLight(0xffffff, 0, 0, THREE.MathUtils.degToRad(Math.min(80, angleDeg / 2)), 0.45, 1.4);
+    // Physically based: intensity in candela (× one global exposure), inverse-square falloff.
+    const light = new THREE.SpotLight(0xffffff, 0, 0, spotCone(angleDeg), 0.45, 2);
     light.castShadow = false;
     light.position.set(0, 0, 0); // lights default to (0, 1, 0)
     const target = new THREE.Object3D();
@@ -275,11 +451,15 @@ class BaseModel {
     return light;
   }
 
-  updateLight(color, intensity, angleDeg, power = 60) {
+  /**
+   * @param angleDeg cone of the light; power = the old per-model brightness (fallback
+   * without photometry); beamDeg = the real beam angle (candela follow the zoom).
+   */
+  updateLight(color, intensity, angleDeg, power = 60, beamDeg = angleDeg) {
     if (!this.light) return;
     this.light.color.setRGB(color[0], color[1], color[2]);
-    this.light.intensity = intensity * power * 6 * this.ctx.settings.lightPower;
-    this.light.angle = THREE.MathUtils.degToRad(Math.min(80, Math.max(2, angleDeg / 2 + 1.5)));
+    this.light.intensity = lightIntensity(candelaAt(this.photo, beamDeg, power), intensity, this.ctx.settings.lightPower);
+    this.light.angle = spotCone(angleDeg);
   }
 
   /** Where the main beam starts and points (used by the mirror ball). */
@@ -414,7 +594,7 @@ class ParModel extends BaseModel {
         this.ledMats[i].emissive.setRGB(tint[0] * v, tint[1] * v, tint[2] * v);
       });
     } else setLens(this.lensMat, s.color, s.intensity);
-    this.beam.set(s.color, s.intensity * beamGain(s.beamAngle, g.haze) * 0.8, s.beamAngle);
+    this.beam.set(s.color, s.intensity * this.beamGain(s.beamAngle, g, 0.8), this.shape.beam, undefined, this.shape.field);
     this.updateLight(s.color, s.intensity, s.beamAngle, 22);
   }
 }
@@ -505,7 +685,7 @@ class MovingHeadModel extends BaseModel {
     this.yoke.rotation.y = THREE.MathUtils.degToRad(this.curPan);
     this.head.rotation.x = THREE.MathUtils.degToRad(this.curTilt);
     setLens(this.lensMat, s.color, s.intensity, 6);
-    const gain = beamGain(s.beamAngle, g.haze) * (this.profile.style === 'beam' ? 1.4 : 1);
+    const gain = this.beamGain(s.beamAngle, g, this.profile.style === 'beam' ? 1.4 : 1, { frost: s.frost });
     const layout = this.goboCapable ? projectionLayout(s, this.profile) : null;
     this.projActive = !!(layout && layout.active && s.intensity > 0.002);
     if (this.projActive) {
@@ -519,12 +699,12 @@ class MovingHeadModel extends BaseModel {
       if (!c) { b.set(s.color, 0, coneDeg); return; }
       b.aim(c.x, c.y);
       b.setMap(this.projActive ? this.proj.texture : null, this.projActive ? layout.fieldTan : 1);
-      b.set(s.color, s.intensity * gain * c.w, coneDeg);
+      b.set(s.color, s.intensity * gain * c.w, this.projActive ? coneDeg : this.shape.beam, undefined, this.shape.field);
     });
     const angle = this.projActive ? THREE.MathUtils.radToDeg(Math.atan(layout.fieldTan)) * 2 : s.beamAngle;
     // A gobo blocks part of the light, and a projection must not burn out to a white blob.
     const share = !this.projActive ? 1 : layout.wheels.length ? 0.22 : layout.copies.length > 1 ? 0.45 : 0.6;
-    this.updateLight(s.color, s.intensity * share, angle, this.profile.style === 'wash' ? 130 : 170);
+    this.updateLight(s.color, s.intensity * share, angle, this.profile.style === 'wash' ? 130 : 170, s.beamAngle);
     // The projection draws the edge itself; the cone must cover the whole texture.
     if (this.light && this.projActive) this.light.angle = Math.min(Math.PI / 2.2, Math.atan(layout.fieldTan));
   }
@@ -596,13 +776,13 @@ class PixelModel extends BaseModel {
 
   update(s, g) {
     const pixels = s.pixels || this.cells.map(() => ({ color: s.color, intensity: s.intensity }));
-    const gain = beamGain(s.beamAngle, g.haze) * (this.profile.kind === 'blinder' ? 0.6 : 0.55);
+    const gain = this.beamGain(s.beamAngle, g, this.profile.kind === 'blinder' ? 0.6 : 0.55, { share: 1 / this.cells.length });
     this.cells.forEach((c, i) => {
       const p = pixels[i] || pixels[pixels.length - 1];
       setLens(c.mat, p.color, p.intensity, this.profile.kind === 'blinder' ? 8 : 5);
-      c.beam.set(p.color, p.intensity * gain, s.beamAngle);
+      c.beam.set(p.color, p.intensity * gain, this.shape.beam, undefined, this.shape.field);
     });
-    this.updateLight(s.color, s.intensity, s.beamAngle + 10, this.profile.kind === 'blinder' ? 120 : 30);
+    this.updateLight(s.color, s.intensity, s.beamAngle + 10, this.profile.kind === 'blinder' ? 120 : 30, s.beamAngle);
   }
 }
 
@@ -737,6 +917,10 @@ class RetroModel extends BaseModel {
       this.beams.push(beam);
       this.cells.push({ mat, cupMat, beam, level: 0, ww: 0 });
     });
+    // On Scăzută / Medie the 7 overlapping cones are drawn as one (7× fewer pixels of haze).
+    this.mergedBeam = new Beam();
+    this.root.add(this.mergedBeam.mesh);
+    this.beams.push(this.mergedBeam);
     const light = this.createLight(profile.beamAngle[1] + 15);
     if (light) this.root.add(light);
     this.addLabel();
@@ -746,7 +930,8 @@ class RetroModel extends BaseModel {
   update(s, g, dt) {
     const pixels = s.pixels || this.cells.map(() => ({ color: s.color, intensity: s.intensity }));
     const tungsten = this.profile.tungsten !== false;
-    const gain = beamGain(s.beamAngle, g.haze) * 0.5;
+    const gain = this.beamGain(s.beamAngle, g, 0.5, { share: 1 / this.cells.length });
+    const merge = !!this.ctx.mergeCellBeams;
     const avg = [0, 0, 0];
     let max = 0;
     const ringN = 12;
@@ -777,13 +962,14 @@ class RetroModel extends BaseModel {
         for (let j = 0; j < ringN; j++) this.ring.setColorAt(i * ringN + j, c3);
       }
       c.cupMat.emissive.setRGB(color[0] * lvl * 0.55, color[1] * lvl * 0.55, color[2] * lvl * 0.55);
-      c.beam.set(color, lvl * gain, s.beamAngle);
+      c.beam.set(color, merge ? 0 : lvl * gain, this.shape.beam, undefined, this.shape.field);
       avg[0] += color[0] * lvl; avg[1] += color[1] * lvl; avg[2] += color[2] * lvl;
       max = Math.max(max, lvl);
     });
     if (this.ring && this.ring.instanceColor) this.ring.instanceColor.needsUpdate = true;
     const m = Math.max(avg[0], avg[1], avg[2]) || 1;
-    this.updateLight([avg[0] / m, avg[1] / m, avg[2] / m], max, s.beamAngle + 15, 45);
+    this.mergedBeam.set([avg[0] / m, avg[1] / m, avg[2] / m], merge ? m * gain : 0, this.shape.beam, undefined, this.shape.field);
+    this.updateLight([avg[0] / m, avg[1] / m, avg[2] / m], max, s.beamAngle + 15, 45, s.beamAngle);
   }
 }
 const _ringColor = new THREE.Color();
@@ -830,7 +1016,9 @@ class StrobeModel extends BaseModel {
     cover.rotation.x = -Math.PI / 2;
     cover.position.y = 0.002;
     this.root.add(body, channel, tube, cover, parBracket(0.44, 0.0, steel()).translateY(-0.2));
-    this.flash = new THREE.PointLight(0xffffff, 0, 0, 1.6);
+    this.flash = new THREE.PointLight(0xffffff, 0, 0, 2);
+    // Candela from the data sheet, else the old brightness (1500 with decay 1.6).
+    this.flashCandela = this.photo.source !== 'default' ? candelaAt(this.photo, this.photo.beam[0]) : legacyPointCandela(1500, 1.6);
     this.flash.position.y = 0.3;
     ctx.allocateLight(this.flash);
     this.root.add(this.flash);
@@ -841,7 +1029,7 @@ class StrobeModel extends BaseModel {
   update(s) {
     setLens(this.lensMat, s.color, s.intensity, 12);
     this.flash.color.setRGB(s.color[0], s.color[1], s.color[2]);
-    this.flash.intensity = s.intensity * 1500 * this.ctx.settings.lightPower;
+    this.flash.intensity = lightIntensity(this.flashCandela, s.intensity, this.ctx.settings.lightPower);
   }
 
   dispose() {
@@ -1030,7 +1218,7 @@ class LaserModel extends BaseModel {
         default: // single beam drawing a figure-8
           r.set(Math.sin(ph * 1.7) * spread * 0.5, 0, Math.sin(ph * 0.85) * spread * 0.5);
       }
-      b.set(s.color, gain, 0.35, 30);
+      b.set(s.color, gain, 0.35, 30, 0.42); // a laser: crisp, almost no skirt
     });
   }
 }
