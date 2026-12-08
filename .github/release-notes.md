@@ -1,30 +1,44 @@
 Vizualizator 3D pentru **SoundSwitch** (Art-Net / sACN): adaugi fixturile din rigul tău și vezi show-ul live.
 *English below.*
 
-## Ce e nou în 1.10.0 beta 1 (versiune de test)
+## Ce e nou în 1.10.0
 
-Prima parte din 1.10: show-ul arată mai aproape de ce se vede la eveniment. Razele realiste în fum, look-ul „Show de noapte”, înregistrarea DMX și „Potrivește cu o poză” vin în 1.10.0 finală.
+Show-ul arată ca la eveniment: raze, gobo, culori și mișcări după aparatele reale din rigul tău.
 
-- **Aparatele se mișcă precum motoarele reale.** Un Intimidator face pan-ul complet în ~2,6 s, cu accelerare și frânare. Până acum orice mișcare dura ~0,2 s. Canalul de viteză pan/tilt contează acum.
-- **Fișele reale ale rigului tău**, din proiectul SoundSwitch și din manuale:
+**Razele și fumul**
+- **Luminozitate după fișa tehnică**: fiecare aparat luminează cât cel real (lux la 2 m, unghi de rază și de câmp). Lumina scade cu distanța ca în realitate.
+- **Raze cu margine reală**: miez luminos, apoi o margine moale până la unghiul de câmp. Așa arată un beam îngust față de un wash larg.
+- **Fum care plutește în fâșii** și se mișcă prin fascicule. Razele strălucesc mai tare spre public, ca în sală, se sting cu distanța și se opresc în podea, pereți și tavan.
+  - În ⚙ Setări → Imagine: **Densitate fum**, **Uniformitate** (fâșii ↔ fum uniform) și **Mișcare aer**.
+- **🌙 Show de noapte** (lângă 💡): sala stinsă, halouri mai mici, fum 70%. Încă un clic revine la cum era.
+
+**Aparatele tale, ca în realitate**
+- **Se mișcă precum motoarele reale**: un Intimidator face pan-ul complet în ~2,6 s, cu accelerare și frânare. Până acum orice mișcare dura ~0,2 s. Canalul de viteză pan/tilt contează.
+- **Fișele reale ale rigului**, din proiectul SoundSwitch și din manuale:
   - **moving head 200W 3-în-1** (toate 4): gobo-uri, prismă, frost, focus și zoom; roata de culori trece lin dintr-o culoare în alta;
   - **B-Eye 870**: model 3D nou, cu 7 lentile hexagonale care se rotesc, o rază pe fiecare bilă și inelul de lumină auxiliară;
   - **Intimidator Spot LED 250**: cele 7 gobo-uri desenate după manual, rotație și scroll corecte, unghi real de 17°;
   - **Panther 60**: rază de 4°, tilt 220°, strobe 0,5–10 Hz;
   - **7 Vintage**: albul cald al fiecărui cap se vede din nou.
-- **Roți mecanice**: culoarea și gobo-ul nu se mai schimbă instantaneu, roata se rotește până la poziția nouă. La jumătatea drumului vezi raza împărțită în două culori, ca la aparatul real. Un slot negru stinge raza.
+- **Roți mecanice**: culoarea și gobo-ul nu se mai schimbă instantaneu, roata se rotește până la poziția nouă. La jumătatea drumului raza apare împărțită în două culori, ca la aparatul real. Un slot negru stinge raza.
 - **Strobe corect**: flash-urile rapide nu mai „pâlpâie aleator” din cauza cadrelor pe secundă.
+- La import din GDTF / D4 se păstrează direcția zoom-ului.
+
+**Arăți clientului cum va fi**
+- **🎬 Show DMX**: înregistrezi show-ul din SoundSwitch și îl salvezi ca fișier `.fvshow`. Îl redeschizi oricând, fără SoundSwitch, cu bară de timp, buclă și melodia sincronizată.
+  - **● Clip din show**: clipul se randează cadru cu cadru (exact 1/30 s pe cadru, oricât de încet ar merge calculatorul), cu melodia inclusă. Iese ca fișier WebM.
+- **Camera cinematică la ● Clip**: regia automată taie pe beat (8, 16 sau 32 de timpi, după BPM). Camera trece prin dronă deasupra ringului, „ca un invitat” pe ring, „din cabina DJ”, apropiere spre lumini și orbită. Fiecare cadru se poate alege și singur.
+- **★ Vederi**: salvezi unghiul camerei cu un nume (ex. „Intrarea mirilor”) și revii la el oricând. Vederile rămân în proiect și pot fi folosite ca tăieturi în clip.
+- **📷 Potrivește cu o poză**: încarci o poză din sala reală, marchezi cele 4 colțuri ale ringului (sau ale sălii) și scrii dimensiunile. Luminile tale apar „fotografiate” în sala adevărată. Grila verde arată cât de bine se potrivește.
 - **Unelte de țintire** în panoul fixturii:
   - **„Încotro bate”**: de exemplu „35° în jos, spre public · atinge podeaua la 4,3 m · cerc de lumină ⌀ 1,4 m”;
   - **🔦 Rază de test**: aprinde aparatul alb, fără gobo și prismă, ca să vezi exact unde bate;
   - presetări **Spre ringul de dans**, **Evantai**, **Încrucișat** pentru aparatele selectate.
-- **Camera cinematică la ● Clip**: regia automată taie pe beat (8, 16 sau 32 de timpi, după BPM). Camera trece prin dronă deasupra ringului, „ca un invitat” pe ring, „din cabina DJ”, apropiere spre lumini și orbită. Fiecare cadru poate fi folosit și singur.
-- **★ Vederi**: salvezi unghiul camerei cu un nume (ex. „Intrarea mirilor”) și revii la el oricând. Vederile rămân în proiect și pot fi folosite ca tăieturi în clip.
-- La import din GDTF / D4 se păstrează direcția zoom-ului (unele aparate au raza cea mai largă la 0).
 
 **De știut:**
 - În SoundSwitch, zoom-ul real al moving head-urilor 3-în-1 e canalul numit „Auto Play” (ch16).
 - Culorile roții, unghiul de zoom (4°–24°) ale 3-în-1 și timpii motoarelor sunt estimați până primim fișa tehnică completă.
+- Fumul nou costă ~5% din viteză. Pe un laptop mai slab, **Calitate: Scăzută** îl păstrează simplu.
 
 ## Ce era nou în 1.9.1
 
@@ -135,14 +149,14 @@ Pe un laptop mai slab, dacă imaginea merge greu, pune **Setări → Imagine →
 
 ## Instalare pe Mac
 
-1. Descarcă **`FreeVisualizer-1.10.0-beta.1-mac.dmg`** de mai jos, deschide-l și trage FreeVisualizer în **Applications**.
-2. La prima pornire: **click dreapta pe aplicație → Deschide → Deschide**.
-   Pe macOS 15 sau mai nou, dacă tot e blocată, mergi la **Setări sistem → Confidențialitate și securitate** și apasă **Deschide oricum**.
+1. Descarcă **`FreeVisualizer-1.10.0-mac.dmg`** de mai jos, deschide-l și trage FreeVisualizer în **Applications**.
+2. La prima pornire apare „Apple could not verify FreeVisualizer…”, pentru că aplicația nu e semnată cu un cont Apple Developer. Apasă **Done**, apoi mergi la **Setări sistem → Confidențialitate și securitate**. Jos, la **Securitate**, apasă **Deschide oricum** și confirmă.
+   Sau, în **Terminal**: `xattr -cr /Applications/FreeVisualizer.app`, apoi o deschizi normal.
 3. Când apare întrebarea despre **Rețea locală**, apasă **Permite**.
 
 ## Instalare pe Windows
 
-Descarcă **`FreeVisualizer-1.10.0-beta.1-windows-setup.exe`** și rulează-l. Dacă apare SmartScreen, alege **Mai multe informații → Rulează oricum**.
+Descarcă **`FreeVisualizer-1.10.0-windows-setup.exe`** și rulează-l. Dacă apare SmartScreen, alege **Mai multe informații → Rulează oricum**.
 
 ## Conectare cu SoundSwitch
 
@@ -156,21 +170,32 @@ Descarcă **`FreeVisualizer-1.10.0-beta.1-windows-setup.exe`** și rulează-l. D
 
 A 3D visualizer for **SoundSwitch** (Art-Net / sACN): add the fixtures from your rig and watch the show live.
 
-### What's new in 1.10.0 beta 1 (test build)
+### What's new in 1.10.0
 
+- **Beams and haze**:
+  - brightness from the data sheet (lux at 2 m, beam and field angle) with real falloff;
+  - beams with a bright core and soft edge;
+  - haze that drifts in wisps, glows towards the audience and stops at floor, walls and ceiling;
+  - **Haze density / Uniformity / Air movement** settings.
+- **🌙 Night show**: house lights off, smaller halos, 70% haze; click again to go back.
 - **Moving heads move like real motors** (full pan in ~2.6 s on an Intimidator, with acceleration), and the pan/tilt speed channel works.
 - **Real sheets for the rig**:
   - 200W 3-in-1 heads with gobos, prism, frost, focus, zoom and a linear colour wheel;
   - **B-Eye 870** 3D model with 7 rotating lenses and the aux ring;
   - Intimidator's 7 real gobos;
   - Panther 4° beam.
-- **Mechanical wheels**: colours and gobos travel, with a real split colour halfway; a black slot is dark.
+- **Mechanical wheels** with a real split colour halfway; a black slot is dark.
 - **Correct strobe** at any frame rate.
+- **🎬 DMX show**:
+  - record SoundSwitch to a `.fvshow` file;
+  - play it back with a timeline, loop and music;
+  - render a frame-exact clip from it (WebM).
+- **Cinematic clip camera** cutting on the beat between drone, guest, DJ booth, push-in and orbit shots, plus **★ Views** (named saved camera views).
+- **📷 Match a photo**: put your lights into a photo of the real venue (4 floor corners + real size).
 - **Aiming tools**:
-  - a live “where it aims” readout (angle, where it hits, light circle size);
+  - a “where it aims” readout;
   - a white test beam;
   - At the dance floor / Fan / Crossed presets.
-- **Cinematic clip camera** cutting on the beat between drone, guest, DJ booth, push-in and orbit shots, plus **★ Views** (named saved camera views).
 
 ### What was new in 1.9
 
@@ -249,10 +274,10 @@ A 3D visualizer for **SoundSwitch** (Art-Net / sACN): add the fixtures from your
 
 ### Install
 
-- **Mac:** download **`FreeVisualizer-1.10.0-beta.1-mac.dmg`**, drag FreeVisualizer to **Applications**.
-  - First launch: **right-click → Open → Open**. On macOS 15+, if it is still blocked: **System Settings → Privacy & Security → Open Anyway**.
+- **Mac:** download **`FreeVisualizer-1.10.0-mac.dmg`**, drag FreeVisualizer to **Applications**.
+  - First launch shows “Apple could not verify…” (the app isn't signed with an Apple Developer account): press **Done**, then **System Settings → Privacy & Security → Open Anyway**. Or in Terminal: `xattr -cr /Applications/FreeVisualizer.app`.
   - Allow **Local Network** access when asked.
-- **Windows:** run **`FreeVisualizer-1.10.0-beta.1-windows-setup.exe`**. If SmartScreen appears: **More info → Run anyway**.
+- **Windows:** run **`FreeVisualizer-1.10.0-windows-setup.exe`**. If SmartScreen appears: **More info → Run anyway**.
 
 ### Connect SoundSwitch
 
