@@ -86,6 +86,9 @@
         <div class="row">
           <label class="grow">Univers <select id="dmxUniverse"></select></label>
         </div>
+        <div class="row">
+          <button class="grow" data-action="dmx-show" title="Înregistrează DMX-ul din SoundSwitch și redă-l mai târziu, cu muzică">🎬 Înregistrare / redare show</button>
+        </div>
         <canvas id="dmxCanvas" width="320" height="320"></canvas>
         <div id="dmxHover" class="muted small">Treci cu mouse-ul peste un canal.</div>
         <h4>Intrări active</h4>
@@ -115,6 +118,7 @@
           <label title="Cantitatea de fum/haze din sală">Haze <input type="range" id="hazeSlider" min="0" max="1" step="0.01"></label>
           <label title="Strălucire (bloom)">Glow <input type="range" id="bloomSlider" min="0" max="2" step="0.01"></label>
           <button data-action="record" class="rec-btn" title="Înregistrează un clip video pentru Instagram / TikTok / oferte">● Clip</button>
+          <button data-action="dmx-show" title="Înregistrare / redare show DMX (.fvshow)">🎬</button>
           <button data-action="present" class="desktop-only" title="Fereastră de prezentare pe al doilea monitor (Cmd+P)">🖥</button>
           <button data-action="fullscreen" title="Ecran complet (F11)">⛶</button>
           <button data-action="hide-ui" title="Ascunde panourile (H)">◱</button>

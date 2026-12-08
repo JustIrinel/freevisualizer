@@ -9,5 +9,6 @@ import groups from './en-groups.js';
 import dj from './en-dj.js';
 import assistant2 from './en-assistant2.js';
 import stage from './en-stage.js';
+import showtools from './en-showtools.js';
 
-export default { ...data, ...app, ...dialogs, ...ui, ...gobo, ...props, ...groups, ...dj, ...assistant2, ...stage };
+export default { ...data, ...app, ...dialogs, ...ui, ...gobo, ...props, ...groups, ...dj, ...assistant2, ...stage, ...showtools };

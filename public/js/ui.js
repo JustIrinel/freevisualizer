@@ -734,6 +734,7 @@ export function updateStatus(app) {
   let cls = 'wait';
   let text = tr('Aștept date Art-Net / sACN…');
   if (!dmx.connected) { cls = 'bad'; text = tr('Server oprit – pornește FreeVisualizer'); }
+  else if (dmx.playback) { cls = 'demo'; text = tr('Redau show-ul DMX înregistrat (.fvshow)'); }
   else if (dmx.useDemo) { cls = 'demo'; text = tr('DEMO intern activ'); }
   else if (dmx.receiving) {
     cls = 'ok';
@@ -747,7 +748,7 @@ export function updateStatus(app) {
   const err = dmx.status && (dmx.status.artnet.error || dmx.status.sacn.error);
   pill.title = err ? tr('Eroare: {err}', { err }) : tr('Starea intrării DMX');
 
-  const showHint = dmx.connected && !dmx.useDemo && !dmx.receiving && app.project.fixtures.length > 0 && performance.now() - app.startedAt > 4000;
+  const showHint = dmx.connected && !dmx.useDemo && !dmx.playback && !dmx.receiving && app.project.fixtures.length > 0 && performance.now() - app.startedAt > 4000;
   $('noSignal').classList.toggle('hidden', !showHint);
 
   // Live color swatches

@@ -252,3 +252,22 @@ html[lang="ro"] .lang-btn [data-lang="ro"], html[lang="en"] .lang-btn [data-lang
 .group-head { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: end; margin: 6px 0; }
 .group-make { width: 100%; margin: 6px 0; }
 
+
+/* DMX show recorder / player (dmx-show.js) */
+.show-panel { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 6; width: min(620px, calc(100% - 24px)); display: flex; flex-direction: column; gap: 6px; padding: 8px 10px 10px;
+  background: rgba(14, 14, 20, .92); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.45); backdrop-filter: blur(6px); }
+.show-panel header { display: flex; align-items: center; gap: 8px; }
+.show-panel header .spacer { flex: 1; }
+.show-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.show-row button { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+.show-row button.rec { color: #ff5a6a; font-weight: 600; }
+.show-row button.rec.on { background: #3a1018; border-color: #ff5a6a; }
+.show-row button:disabled { opacity: .45; cursor: default; }
+.show-scrub { flex: 1; min-width: 120px; padding: 0; border: 0; background: transparent; }
+.show-time { font-variant-numeric: tabular-nums; font-size: 12px; min-width: 96px; text-align: right; }
+.show-status { font-size: 12px; color: var(--muted); }
+.show-status.rec { color: #ff5a6a; font-weight: 600; animation: recblink 1s infinite; }
+.show-status.play { color: var(--accent-2); }
+.show-info { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+body.recording .show-panel, body.ui-hidden .show-panel { display: none; }
+
