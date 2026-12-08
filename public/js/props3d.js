@@ -5,9 +5,10 @@ import { Particles } from './particles.js';
 import { tr } from './i18n.js';
 import { pbrSet, PBR_TILE } from './textures.js';
 import { seeded, crowdLayout, PERSON_HEIGHT, tripodParams, TRIPOD_BAR_R, totemParams, speakerStandParams } from './prop-layout.js';
-import { dressCrowd, showState, MAX_ANIMATED_GUESTS, seatLayout, dressSeated, chairCount, idSeed, CHAIR_OFFSET } from './guest-layout.js';
+import { dressCrowd, showState, MAX_ANIMATED_GUESTS, seatLayout, dressSeated, idSeed } from './guest-layout.js';
 import { loadGuests, guestsReady, createAnimatedCrowd } from './guests3d.js';
 import { djFigure, DJ_BEHIND } from './dj3d.js';
+import { buildRoundTable, buildHeadTable, decorSharedGeos } from './table-decor3d.js';
 
 export const PROP_TYPES = {
   truss: { label: tr('Truss (orizontal)'), params: { length: 6 } },
@@ -650,42 +651,8 @@ export function createPropModel(prop, ctx) {
       break;
     }
     case 'table': {
-      // Tablecloth down to the floor, a centerpiece and a candle glow.
-      const r = p.diameter / 2;
-      const cloth = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 1.06, 0.76, 40, 1), new THREE.MeshStandardMaterial({ color: 0xefebe3, roughness: 0.92, ...pbrSet('linen', (Math.PI * p.diameter) / PBR_TILE.linen, 0.76 / PBR_TILE.linen) }));
-      cloth.position.y = 0.38;
-      const vase = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.09, 0.35, 16), new THREE.MeshStandardMaterial({ color: 0xc9a050, metalness: 0.8, roughness: 0.3 }));
-      vase.position.y = 0.76 + 0.175;
-      const flowers = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 8), new THREE.MeshStandardMaterial({ color: 0xf3d7dc, roughness: 0.8 }));
-      flowers.position.y = 0.76 + 0.42;
-      const candle = new THREE.Mesh(new THREE.SphereGeometry(0.025, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffb060, toneMapped: false }));
-      candle.position.set(r * 0.45, 0.82, 0);
-      const flicker = Math.random() * 10;
-      animated.push((tt) => {
-        const f = 1.6 + 0.5 * Math.sin(tt * 13 + flicker) * Math.sin(tt * 7.3 + flicker);
-        candle.material.color.setRGB(f, f * 0.62, f * 0.25);
-      });
-      root.add(cloth, vase, flowers, candle);
-      // Chiavari-style chairs around the table.
-      const chairs = chairCount(p.diameter);
-      const gold = new THREE.MeshStandardMaterial({ color: 0xc9a45c, metalness: 0.7, roughness: 0.35 });
-      const cushion = new THREE.MeshStandardMaterial({ color: 0xefe9df, roughness: 0.9 });
-      const seat = new THREE.InstancedMesh(new THREE.BoxGeometry(0.42, 0.05, 0.42), cushion, chairs);
-      const frame = new THREE.InstancedMesh(new THREE.BoxGeometry(0.4, 0.45, 0.03), gold, chairs * 2);
-      const back = new THREE.InstancedMesh(new THREE.BoxGeometry(0.4, 0.5, 0.03), gold, chairs);
-      const m4 = new THREE.Matrix4(); const q4 = new THREE.Quaternion(); const one = new THREE.Vector3(1, 1, 1);
-      const legs = new THREE.Matrix4();
-      for (let i = 0; i < chairs; i++) {
-        const a = (i / chairs) * Math.PI * 2;
-        const rr = r + CHAIR_OFFSET;
-        q4.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -a + Math.PI / 2);
-        const at = (dist, y) => new THREE.Vector3(Math.cos(a) * dist, y, Math.sin(a) * dist);
-        seat.setMatrixAt(i, m4.compose(at(rr, 0.46), q4, one));
-        back.setMatrixAt(i, m4.compose(at(rr + 0.2, 0.74), q4, one));
-        frame.setMatrixAt(i * 2, legs.compose(at(rr - 0.18, 0.22), q4, one));
-        frame.setMatrixAt(i * 2 + 1, legs.compose(at(rr + 0.18, 0.22), q4, one));
-      }
-      root.add(seat, frame, back);
+      // Dressed as at a wedding (table-decor3d.js): cloth, chairs, place settings, centerpiece.
+      buildRoundTable(root, p, ctx && ctx.decor, animated, ctx, idSeed(prop.id || 'table'));
       extra = seatedGuests(root, p, prop.id, animated, ctx);
       break;
     }
@@ -694,15 +661,9 @@ export function createPropModel(prop, ctx) {
     case 'tripod': root.add(tripodStand(p)); break;
     case 'speakerstand': root.add(speakerStand(p)); break;
     case 'totem': root.add(lightTotem(p)); break;
-    case 'headtable': {
-      const cloth = new THREE.MeshStandardMaterial({ color: 0xf2efe8, roughness: 0.9, ...pbrSet('linen', p.width / PBR_TILE.linen, 0.76 / PBR_TILE.linen) });
-      const top = new THREE.Mesh(new THREE.BoxGeometry(p.width, 0.76, p.depth), cloth);
-      top.position.y = 0.38;
-      const skirt = new THREE.Mesh(new THREE.BoxGeometry(p.width + 0.02, 0.6, 0.02), new THREE.MeshStandardMaterial({ color: 0xd8c7a8, roughness: 0.8 }));
-      skirt.position.set(0, 0.42, p.depth / 2 + 0.01);
-      root.add(top, skirt);
+    case 'headtable':
+      buildHeadTable(root, p, ctx && ctx.decor, animated, ctx, idSeed(prop.id || 'head'));
       break;
-    }
     case 'dancefloor': {
       // Black gloss panels with grooves (the floor reflection / finish comes on top).
       const m = new THREE.Mesh(new THREE.BoxGeometry(p.width, 0.03, p.depth), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.12, metalness: 0.4, ...pbrSet('dancefloor', p.width / PBR_TILE.dancefloor, p.depth / PBR_TILE.dancefloor) }));
@@ -726,7 +687,7 @@ export function createPropModel(prop, ctx) {
     dispose() {
       if (extra) extra.dispose();
       root.traverse((o) => {
-        if (o.geometry && !sharedGeos.has(o.geometry)) o.geometry.dispose();
+        if (o.geometry && !sharedGeos.has(o.geometry) && !decorSharedGeos.has(o.geometry)) o.geometry.dispose();
         if (o.material) o.material.dispose?.();
       });
     },

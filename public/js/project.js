@@ -8,6 +8,7 @@ import { aimRotation } from './aim.js';
 import { normalizePhotoMatch } from './photo-match.js';
 import { normalizeScan, scanRoomSize } from './real-room.js';
 import { normalizeRoomFeatures } from './room-features.js';
+import { normalizeDecor } from './table-decor.js';
 import { normalizePanorama } from './pano-math.js';
 
 export const PROJECT_VERSION = 1;
@@ -192,6 +193,8 @@ export function normalizeProject(raw) {
   const v3 = (a) => Array.isArray(a) && a.length === 3 && a.every(Number.isFinite);
   p.views = (Array.isArray(p.views) ? p.views : []).filter((x) => x && v3(x.position) && v3(x.target))
     .map((x) => ({ name: String(x.name || '').slice(0, 60), position: [...x.position], target: [...x.target] }));
+  const decor = normalizeDecor(raw && raw.decor);
+  if (decor) p.decor = decor; else delete p.decor;
   p.photoMatch = normalizePhotoMatch(raw && raw.photoMatch);
   p.panorama = normalizePanorama(raw && raw.panorama);
   p.version = PROJECT_VERSION;

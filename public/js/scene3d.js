@@ -16,6 +16,7 @@ import { hazeNoiseTexture, AIR_VELOCITY } from './haze-noise.js';
 import { extinction } from './photometry.js';
 import { nightShowScene } from './night-show.js';
 import { createPropModel } from './props3d.js';
+import { decorKey } from './table-decor.js';
 import { tripodParams, tripodMount, caseTop, totemParams, totemMount } from './prop-layout.js';
 import { viewAxes, chooseLockAxis, dragDelta, wheelTurn } from './drag-math.js';
 import { tr } from './i18n.js';
@@ -700,6 +701,7 @@ export class Visualizer {
       // Fixtures are drawn after the AO too: glowing lenses and reflector cups must not be darkened.
       if (kind === 'fixture') { o.layers.set(FX_LAYER); o.castShadow = false; return; }
       if (o.userData.floor || o.userData.reflective) { o.castShadow = false; return; }
+      if (o.userData.noCast) { o.castShadow = false; return; } // tiny decor (cutlery, glasses)
       const flat = o.geometry && o.geometry.type === 'PlaneGeometry';
       const glow = m && (m.isMeshBasicMaterial || m.transparent);
       // Room: walls, floor and ceiling don't need to cast (the lights are inside); decor does.
@@ -736,6 +738,17 @@ export class Visualizer {
     if (model.light && model.beams) for (const b of model.beams) b.setShadowLight?.(model.light);
     if (this.selectedIds.includes(fixture.id)) this.setSelection(this.selectedIds);
     return model;
+  }
+
+  /** Table decor of the whole event (table-decor.js): rebuild the tables when it changed. */
+  setDecor(decor) {
+    const key = decorKey(decor);
+    this.ctx.decor = decor || null;
+    if (key === this._decorKey) return;
+    this._decorKey = key;
+    for (const o of [...this.objects.values()]) {
+      if (o.type === 'prop' && (o.data.type === 'table' || o.data.type === 'headtable')) this.addProp(o.data);
+    }
   }
 
   addProp(prop) {
@@ -1242,7 +1255,7 @@ export class Visualizer {
 
   /** Alt + mouse wheel turns the selection (Shift = fine steps); the plain wheel still zooms. */
   _onWheel(e) {
-    if (this.pano) {
+    if (this.pano || this.walk) {
       // 360° view: the wheel zooms (field of view), the camera stays where the photo was taken.
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -1267,6 +1280,7 @@ export class Visualizer {
   }
 
   _onPointerDown(e) {
+    if (this.walk) return; // the walk view (walk-view.js) owns the mouse
     this._pointerDown = { x: e.clientX, y: e.clientY };
     // Press on an object that is already selected: dragging moves it (see _dragObjects).
     if (e.button === 0 && !e.shiftKey && !e.ctrlKey && !e.metaKey && !this.transform.axis && !this._aim && !this._placing && this._movableIds().length) {
@@ -1293,6 +1307,7 @@ export class Visualizer {
   }
 
   _onPointerMove(e) {
+    if (this.walk) return;
     if (this._objDrag) { this._dragObjects(e); return; }
     if (this._placing) { this._updatePlacementGhost(e); return; }
     const m = this._marquee;
@@ -1335,6 +1350,7 @@ export class Visualizer {
   }
 
   _onPointerUp(e) {
+    if (this.walk) return;
     if (this._objDrag) {
       const d = this._objDrag;
       this._objDrag = null;
@@ -1395,7 +1411,7 @@ export class Visualizer {
 
   /** Double-click: just this object, even inside a group. */
   _onDoubleClick(e) {
-    if (this._placing || this._aim) return;
+    if (this._placing || this._aim || this.walk) return;
     this.raycaster.setFromCamera(this._ndc(e), this.camera);
     const id = this._pickId();
     if (id) this.onPick(id, { single: true });
@@ -1530,6 +1546,7 @@ export class Visualizer {
   }
 
   _animateCamera(pos, target) {
+    if (this.walk) this.clearWalkCamera();
     if (this.photo) this.clearPhotoCamera();
     if (this.pano) this.clearPanoCamera();
     this._camAnim = { fromPos: this.camera.position.clone(), fromTarget: this.orbit.target.clone(), pos, target, t: 0 };
@@ -1548,6 +1565,7 @@ export class Visualizer {
 
   setCamera(c) {
     if (!c) return;
+    if (this.walk) this.clearWalkCamera();
     if (this.photo) this.clearPhotoCamera();
     if (this.pano) this.clearPanoCamera();
     this._camAnim = null;
@@ -1573,6 +1591,7 @@ export class Visualizer {
    * The orbit stays off until clearPhotoCamera() (any view button / camera move ends the photo view).
    */
   setPhotoCamera(pose) {
+    if (this.walk) this.clearWalkCamera();
     if (this.pano) this.clearPanoCamera();
     if (!this.photo) this._photoPrev = { camera: this.getCamera(), fov: this.camera.fov };
     this._camAnim = null;
@@ -1598,6 +1617,49 @@ export class Visualizer {
       this.setCamera(prev.camera);
     }
     if (this.onPhotoView) this.onPhotoView(false);
+  }
+
+  // ------------------------------------------------------------ guest walk (walk-view.js)
+  /** Look through a guest's eyes: the orbit stays off, walk-view.js moves the camera (setWalkPose). */
+  setWalkCamera() {
+    if (this.photo) this.clearPhotoCamera();
+    if (this.pano) this.clearPanoCamera();
+    if (!this.walk) this._walkPrev = { camera: this.getCamera(), fov: this.camera.fov };
+    this._camAnim = null;
+    if (!this.walk) { this._walkSel = this.selectedIds; this.setSelection([]); }
+    this.walk = true;
+    this.orbit.enabled = false;
+    this.transform.detach();
+    this.camera.fov = 72;
+    this.camera.updateProjectionMatrix();
+    return true;
+  }
+
+  /** Camera at (x, y, z), turned by yaw (0 = towards -z) and pitch (radians, up > 0). */
+  setWalkPose(x, y, z, yaw, pitch) {
+    if (!this.walk) return;
+    this.camera.position.set(x, y, z);
+    this.camera.rotation.set(pitch, yaw, 0, 'YXZ');
+    // The orbit target sits just in front, so leaving the walk keeps looking the same way.
+    const cp = Math.cos(pitch);
+    this.orbit.target.set(x - Math.sin(yaw) * cp * 2, y + Math.sin(pitch) * 2, z - Math.cos(yaw) * cp * 2);
+  }
+
+  clearWalkCamera() {
+    if (!this.walk) return;
+    this.walk = false;
+    const prev = this._walkPrev;
+    this._walkPrev = null;
+    this.camera.rotation.order = 'XYZ';
+    this.orbit.enabled = true;
+    if (prev) {
+      this.camera.fov = prev.fov;
+      this.camera.updateProjectionMatrix();
+      this.setCamera(prev.camera);
+    }
+    if (this._walkSel) this.setSelection(this._walkSel);
+    this._walkSel = null;
+    if (this.onWalkView) this.onWalkView(false);
   }
 
   // ------------------------------------------------------------ 360° panorama
@@ -1640,6 +1702,7 @@ export class Visualizer {
   setPanoCamera() {
     const d = this._panoData;
     if (!d) return false;
+    if (this.walk) this.clearWalkCamera();
     if (this.photo) this.clearPhotoCamera();
     const o = this.orbit;
     if (!this.pano) {
@@ -1790,7 +1853,7 @@ export class Visualizer {
       this.orbit.target.lerpVectors(a.fromTarget, a.target, k);
       if (a.t >= 1) this._camAnim = null;
     }
-    if (!this.photo) this.orbit.update();
+    if (!this.photo && !this.walk) this.orbit.update();
 
     // Fog machines thicken the haze, which then slowly clears.
     let fogOut = 0;

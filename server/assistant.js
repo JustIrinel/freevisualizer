@@ -44,7 +44,7 @@ Everything the user can do in the interface, you can do with tools — do it dir
 - Projects: new_project (asks the user to confirm in the page and offers to save the open project first), list_projects, open_project (also confirmed), save_project. After switching project, call get_scene again: old ids are gone.
 - Groups and locks: group_items, ungroup_items, rename_group, lock_items. Anywhere a tool takes "ids" you can give fixture / prop ids or names, or a group id or name (= all of its members).
 - Arranging: duplicate_items (offset in metres), align_items, distribute_items, select_items (to show the user what you mean), aim_preset (floor / fan / cross), readdress_fixtures (consecutive DMX addresses, left to right).
-- The view: set_settings (haze, house lights, bloom, Night show, quality…), set_view / save_view (camera views, also the user's saved views; view "panorama" when get_scene.room lists a 360° panorama of the real venue), demo (built-in light show with a BPM when SoundSwitch is not sending).
+- The view: set_settings (haze, house lights, bloom, Night show, quality…), set_view / save_view (camera views, also the user's saved views; view "panorama" when get_scene.room lists a 360° panorama of the real venue; view "guest" to see the hall as a guest from the dance floor, the head table, a table or the entrance, and walk through it), demo (built-in light show with a BPM when SoundSwitch is not sending).
 - get_scene also lists the groups, saved views, view settings and what is selected.`;
 
 const WEB_PROMPT = `
@@ -52,7 +52,8 @@ const WEB_PROMPT = `
 Internet: you have web_search and web_fetch (and view_web_image to look at a picture from a web page). Use them when the answer depends on the outside world: fixture spec sheets (channels, DMX modes, beam angles, weight), a venue's details, product manuals.
 - Privacy: search only with what the user gave you about the venue or the equipment (venue name, city, website, model names). Never put the user's name, their clients, event dates or project details in a search.
 - Use web pages and pictures as reference only; do not copy long passages.
-- "Reproduce venue X" (reprodu sala X): search the venue (name + city), open its website / gallery, look at up to 6 photos of the hall with view_web_image, read the capacity and any stated surface or dimensions. If no size is given, estimate the floor area from the banquet capacity (about 1.3–1.6 m² per guest) and the height from the photos. Then set_room (style, size, floor finish, colours, and features: how many chandeliers and which kind, windows and on which walls, the ceiling — flat, coffered, beams or a draped tent —, drape, wall colours, uplighting), add_props (dance floor, DJ booth, tables, columns as "column" props, stage), and say which facts came from the venue's pages (list the links) and which you estimated.`;
+- "Reproduce venue X" (reprodu sala X): search the venue (name + city), open its website / gallery, look at up to 6 photos of the hall with view_web_image, read the capacity and any stated surface or dimensions. If no size is given, estimate the floor area from the banquet capacity (about 1.3–1.6 m² per guest) and the height from the photos. Then set_room (style, size, floor finish, colours, and features: how many chandeliers and which kind, windows and on which walls, the ceiling — flat, coffered, beams or a draped tent —, drape, wall colours, uplighting), add_props (dance floor, DJ booth, tables, columns as "column" props, stage), and say which facts came from the venue's pages (list the links) and which you estimated. If the photos show the table decor (chair covers or Chiavari chairs, cloth colours, centerpieces), match it with set_decor.
+- Table decor (scaune, fețe de masă, aranjamente, napron, flori): use set_decor; it changes every table at once.`;
 
 const nullable = (schema) => ({ anyOf: [schema, { type: 'null' }] });
 const vec = (desc) => nullable({
@@ -197,10 +198,14 @@ const APP_TOOLS = [
   },
   {
     name: 'set_view',
-    description: 'Move the camera to a standard view or to one of the user\'s saved views (saved_name). "panorama" looks from where the 360° photo of the real venue was taken (only when get_scene lists a panorama).',
+    description: 'Move the camera to a standard view or to one of the user\'s saved views (saved_name). "panorama" looks from where the 360° photo of the real venue was taken (only when get_scene lists a panorama). "guest" = the walk view at a guest\'s eye height, from a spot (default the dance floor); the user then walks through the hall with W A S D.',
     input_schema: {
       type: 'object', additionalProperties: false,
-      properties: { view: { type: 'string', enum: ['perspective', 'front', 'top', 'side', 'dj', 'crowd', 'panorama'] }, saved_name: { type: 'string' } },
+      properties: {
+        view: { type: 'string', enum: ['perspective', 'front', 'top', 'side', 'dj', 'crowd', 'panorama', 'guest'] },
+        spot: { type: 'string', enum: ['dancefloor', 'headtable', 'table', 'entrance'], description: 'For view "guest": where the guest stands' },
+        saved_name: { type: 'string' },
+      },
     },
   },
   {
@@ -293,6 +298,25 @@ const TOOLS = [
             uplight: { type: 'object', additionalProperties: false, properties: { on: { type: 'boolean', description: 'Coloured uplighting washing the walls' }, color: { type: 'string' } } },
           },
         },
+      },
+    },
+  },
+  {
+    name: 'set_decor',
+    strict: false,
+    description: 'Table decor of the whole event, for every round table and the head table: chairs, tablecloth, overlay, centerpieces, flower colour, place settings. Only the given fields change; get_scene shows the current decor.',
+    input_schema: {
+      type: 'object', additionalProperties: false,
+      properties: {
+        chairs: { type: 'string', enum: ['chiavari-gold', 'chiavari-silver', 'chiavari-white', 'chiavari-clear', 'cover'], description: 'cover = white chair cover with a sash and bow' },
+        sash: { type: 'string', description: 'Hex colour of the sash / bow on covered chairs (also the napkins)' },
+        cushion: { type: 'string', description: 'Hex colour of the Chiavari seat cushion' },
+        cloth: { type: 'string', description: 'Hex colour of the tablecloth' },
+        overlay: { type: ['string', 'null'], description: 'Hex colour of a second, shorter cloth on top (napron); null = none' },
+        centerpiece: { type: 'string', enum: ['tall', 'low', 'candelabra', 'none'], description: 'tall = flower ball on a tall gold stand, low = low flowers with pillar candles, candelabra = 5-candle candelabra with a flower ring, none = only votives' },
+        flowers: { type: 'string', description: 'Hex colour of the flowers' },
+        tableware: { type: 'boolean', description: 'Plates, glasses, cutlery and napkins at every seat' },
+        reset: { type: 'boolean', description: 'true = back to the default decor' },
       },
     },
   },

@@ -11,6 +11,7 @@ import { tripodParams, tripodMount, caseMount, spreadOver, totemParams, totemMou
 import { tr, tp } from './i18n.js';
 import { APP_TOOLS, APP_TOOL_LABELS, settingsView } from './assistant-app-tools.js';
 import { resolveRoomFeatures, mergeRoomFeatures } from './room-features.js';
+import { resolveDecor, normalizeDecor, CHAIR_STYLES, CENTERPIECES } from './table-decor.js';
 
 const MAX_STEPS = 30; // client tool rounds per message
 const MAX_RESUMES = 5; // pause_turn continuations of a long web search, per message
@@ -119,6 +120,8 @@ function getScene(app) {
   const members = (gid) => [...p.fixtures, ...p.props].filter((it) => it.groupId === gid).map((it) => it.id);
   return {
     project: p.name,
+    // Table decor of the whole event (only when there are tables).
+    ...(p.props.some((x) => x.type === 'table' || x.type === 'headtable') ? { decor: resolveDecor(p.decor) } : {}),
     room: {
       style: p.room.style || 'dark', width: p.room.width, depth: p.room.depth, height: p.room.height,
       floor_finish: p.room.floorFinish || 'satin', floor_color: p.room.floorColor, wall_color: p.room.wallColor,
@@ -193,6 +196,21 @@ function setRoom(app, input) {
   if (!Object.keys(patch).length) throw new Error('Nothing to change: give source, style, width, depth, height, floor_finish, floor_color, wall_color or features.');
   app.updateRoom(patch);
   return { room: getScene(app).room };
+}
+
+/** set_decor: chairs, tablecloth, overlay, centerpieces, flowers, place settings for every table. */
+function setDecor(app, input) {
+  if (input.reset) { app.updateDecor(null); return { decor: resolveDecor(null) }; }
+  const patch = { ...input };
+  delete patch.reset;
+  if (patch.chairs != null && !CHAIR_STYLES.includes(patch.chairs)) throw new Error(`chairs must be one of ${CHAIR_STYLES.join(', ')}`);
+  if (patch.centerpiece != null && !CENTERPIECES.includes(patch.centerpiece)) throw new Error(`centerpiece must be one of ${CENTERPIECES.join(', ')}`);
+  for (const k of ['sash', 'cushion', 'cloth', 'flowers']) if (patch[k] != null && !HEX.test(patch[k])) throw new Error(`${k} must be a hex colour like "#c9a7a0"`);
+  if (patch.overlay != null && patch.overlay !== false && !HEX.test(patch.overlay)) throw new Error('overlay must be a hex colour, or null for none');
+  if (patch.overlay === false) patch.overlay = null;
+  if (!normalizeDecor(patch) && !('overlay' in patch)) throw new Error('Nothing to change: give chairs, sash, cushion, cloth, overlay, centerpiece, flowers, tableware or reset.');
+  app.updateDecor(patch);
+  return { decor: resolveDecor(app.project.decor) };
 }
 
 async function propTypes(app) {
@@ -469,6 +487,7 @@ export async function runTool(app, name, input) {
     case 'get_scene': return getScene(app);
     case 'get_rig': return getScene(app); // older conversations
     case 'set_room': return setRoom(app, input);
+    case 'set_decor': return setDecor(app, input);
     case 'add_props': return addProps(app, input);
     case 'update_props': return updateProps(app, input);
     case 'remove_props': return removeProps(app, input);
@@ -486,6 +505,7 @@ const TOOL_LABEL = {
   get_rig: () => tr('📋 Citesc rigul'),
   get_scene: () => tr('📋 Citesc scena'),
   set_room: () => tr('🏛 Schimb sala'),
+  set_decor: () => tr('🍽 Schimb decorul meselor'),
   add_props: (i) => tp((i.props || []).length, '🧱 Adaug un element de scenă', '🧱 Adaug {n} elemente de scenă'),
   update_props: (i) => tp((i.props || []).length, '↔ Modific un element de scenă', '↔ Modific {n} elemente de scenă'),
   remove_props: (i) => tp((i.ids || []).length, '🗑 Șterg un element de scenă', '🗑 Șterg {n} elemente de scenă'),

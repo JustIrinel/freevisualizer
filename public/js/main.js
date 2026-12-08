@@ -18,8 +18,10 @@ import { ClipRecorder } from './recorder.js';
 import { DmxShowController } from './dmx-show.js';
 import { PhotoViewController } from './photo-view.js';
 import { PanoViewController } from './pano-view.js';
+import { WalkViewController } from './walk-view.js';
 import { aimRotation } from './aim.js';
 import { normalizeScan, scanRoomSize } from './real-room.js';
+import { mergeDecor } from './table-decor.js';
 import { presetTargets } from './aim-tools.js';
 import { translatePage, tr, tp } from './i18n.js';
 import { expandToGroups, splitLocked, lockedIds, makeGroup, ungroup as ungroupItems, findGroup, groupMembers, pruneGroups } from './groups.js';
@@ -48,6 +50,7 @@ class App {
     this.dmxShow = new DmxShowController(this);
     this.photoView = new PhotoViewController(this);
     this.panoView = new PanoViewController(this);
+    this.walkView = new WalkViewController(this);
     // A scanned venue that can't be loaded (file deleted, another computer): say so, the virtual room stands in.
     this.vis.onScanStatus = (state, info) => {
       if (state === 'error') toast(tr('Sala scanată nu s-a putut încărca ({err}). Arăt sala virtuală; reimport-o din Scenă → 🏠 Sala scanată.', { err: info.error }), 'error', 8000);
@@ -107,6 +110,7 @@ class App {
     this.dmxShow.bind();
     this.photoView.bind();
     this.panoView.bind();
+    this.walkView.bind();
     this._bindKeys();
     requestAnimationFrame((t) => this._loop(t));
     setInterval(() => ui.updateStatus(this), 250);
@@ -192,6 +196,7 @@ class App {
 
   _rebuildScene() {
     this.vis.clear();
+    this.vis.setDecor(this.project.decor);
     this.runtimes.clear();
     for (const f of this.project.fixtures) this._addFixtureToScene(f);
     for (const pr of this.project.props) this.vis.addProp(pr);
@@ -749,6 +754,16 @@ class App {
     this.saveSoon();
   }
 
+  /** Table decor for the whole event (chairs, cloth, centerpieces…): patch merged, null resets. */
+  updateDecor(patch) {
+    this.checkpoint();
+    const next = patch === null ? null : mergeDecor(this.project.decor, patch);
+    if (next) this.project.decor = next; else delete this.project.decor;
+    this.vis.setDecor(this.project.decor);
+    ui.renderDecorForm(this);
+    this.saveSoon();
+  }
+
   // ------------------------------------------------------------------ loop
   _loop(now) {
     const dt = Math.min(0.1, (now - (this._last || now)) / 1000);
@@ -775,6 +790,7 @@ class App {
       if (!rt) { rt = createRuntime(); this.runtimes.set(f.id, rt); }
       this.states.set(f.id, computeState(this.profile(f.profileId), this.dmx.get(f.universe), f.address, rt, dt, this.time, f));
     }
+    this.walkView.update(dt);
     this.vis.render(dt, this.time, this.states);
   }
 
@@ -793,6 +809,7 @@ class App {
       const mod = e.ctrlKey || e.metaKey;
       if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); this.saveToServer(); return; }
       if (typing || document.getElementById('modal').open) return;
+      if (this.walkView && this.walkView.ownsKey(e)) return; // walking: W A S D / arrows are the walk's
       if (mod && e.key.toLowerCase() === 'z' && !e.shiftKey) { e.preventDefault(); this.undo(); return; }
       if (mod && (e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey))) { e.preventDefault(); this.redo(); return; }
       if (mod && e.key.toLowerCase() === 'd') { e.preventDefault(); this.duplicateMany(this.selectedIds); return; }

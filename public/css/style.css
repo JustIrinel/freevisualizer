@@ -289,6 +289,11 @@ body.recording .show-panel, body.ui-hidden .show-panel { display: none; }
 .photo-bar button:hover { background: #24242f; }
 .photo-bar button.active { background: #2a2245; }
 body.recording .photo-bar, body.ui-hidden .photo-bar { display: none; }
+.walk-bar select { width: auto; max-width: 160px; padding: 3px 6px; }
+.walk-pad { position: absolute; left: 24px; bottom: 70px; z-index: 5; width: 110px; height: 110px; border-radius: 50%; background: rgba(14, 14, 20, .45); border: 1px solid var(--line); touch-action: none; display: flex; align-items: center; justify-content: center; }
+.walk-pad .walk-knob { width: 44px; height: 44px; border-radius: 50%; background: rgba(255, 255, 255, .35); pointer-events: none; }
+body.recording .walk-pad, body.ui-hidden .walk-pad { display: none; }
+@media (max-width: 900px) { .walk-help { display: none; } }
 .room-details { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 8px; }
 .room-details > summary { cursor: pointer; font-weight: 600; margin-bottom: 6px; }
 .room-details .row input[type=color] { flex: 0 0 44px; width: 44px; max-width: 44px; height: 30px; padding: 2px; }

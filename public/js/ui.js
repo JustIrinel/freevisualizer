@@ -14,6 +14,7 @@ import { describeBeam } from './aim-tools.js';
 import { nightShowPatch } from './night-show.js';
 import { scanRoomDialog } from './scan-dialog.js';
 import { resolveRoomFeatures, mergeRoomFeatures } from './room-features.js';
+import { resolveDecor } from './table-decor.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -173,6 +174,7 @@ export function renderAll(app) {
   $('labelsBtn').classList.toggle('active', !!app.project.settings.showLabels);
   renderLists(app);
   renderRoomForm(app);
+  renderDecorForm(app);
   renderInspector(app);
 }
 
@@ -390,6 +392,43 @@ function roomDetails(app) {
   box.open = detailsOpen;
   box.addEventListener('toggle', () => { detailsOpen = box.open; });
   return box;
+}
+
+let decorOpen = false;
+/** Table decor for the whole event (table-decor.js): chairs, cloth, centerpieces, place settings. */
+export function renderDecorForm(app) {
+  const form = $('decorForm');
+  if (!form) return;
+  form.innerHTML = '';
+  const d = resolveDecor(app.project.decor);
+  const set = (patch) => app.updateDecor(patch);
+  const select = (value, options, onChange) => {
+    const el = h('select', {}, options.map(([k, label]) => h('option', { value: k, selected: k === value }, label)));
+    el.addEventListener('change', () => onChange(el.value));
+    return el;
+  };
+  const body = h('div', { class: 'form' },
+    field(tr('Scaune'), select(d.chairs, [
+      ['chiavari-gold', tr('Chiavari auriu')], ['chiavari-silver', tr('Chiavari argintiu')], ['chiavari-white', tr('Chiavari alb')],
+      ['chiavari-clear', tr('Chiavari transparent')], ['cover', tr('Cu husă și fundă')],
+    ], (v) => set({ chairs: v }))),
+    h('div', { class: 'grid2' },
+      field(d.chairs === 'cover' ? tr('Fundă') : tr('Pernă scaun'), colorInput(d.chairs === 'cover' ? d.sash : d.cushion, (v) => set(d.chairs === 'cover' ? { sash: v } : { cushion: v }))),
+      field(tr('Față de masă'), colorInput(d.cloth, (v) => set({ cloth: v })))),
+    h('div', { class: 'row' },
+      h('label', { class: 'inline grow' }, checkbox(!!d.overlay, (v) => set({ overlay: v ? (d.overlay || '#c9a7a0') : null })), tr('Napron (a doua față de masă)')),
+      colorInput(d.overlay || '#c9a7a0', (v) => set({ overlay: v }))),
+    field(tr('Aranjament central'), select(d.centerpiece, [
+      ['tall', tr('Flori pe suport înalt')], ['low', tr('Flori joase cu lumânări')], ['candelabra', tr('Sfeșnic cu lumânări')], ['none', tr('Doar lumânări')],
+    ], (v) => set({ centerpiece: v }))),
+    field(tr('Culoare flori'), colorInput(d.flowers, (v) => set({ flowers: v }))),
+    h('label', { class: 'inline' }, checkbox(d.tableware, (v) => set({ tableware: v })), tr('Farfurii, pahare și tacâmuri')),
+  );
+  if (app.project.decor) body.append(h('button', { onclick: () => app.updateDecor(null) }, tr('Revino la decorul implicit')));
+  const box = h('details', { class: 'room-details' }, h('summary', {}, tr('🍽 Decor mese')), body);
+  box.open = decorOpen;
+  box.addEventListener('toggle', () => { decorOpen = box.open; });
+  form.append(box);
 }
 
 /** Podea: lucioasă / satinată / mată (reflections at quality Înaltă / Clip). */

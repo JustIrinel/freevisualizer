@@ -308,7 +308,15 @@ function setView(app, input) {
     if (!pv.enter()) throw new Error('Could not enter the 360° view.');
     return { view: 'panorama' };
   }
-  if (!VIEWS.includes(input.view)) throw new Error(`view must be one of ${VIEWS.join(', ')}, panorama, or give saved_name.`);
+  if (input.view === 'guest') {
+    const wv = app.walkView;
+    if (!wv) throw new Error('The guest view is not available here.');
+    const spots = wv.spots().map((s) => s.id);
+    if (input.spot && !spots.includes(input.spot)) throw new Error(`spot must be one of ${spots.join(', ')}`);
+    const spot = wv.active && input.spot ? wv.goTo(input.spot) : wv.enter(input.spot);
+    return { view: 'guest', spot: spot && spot.id, spots, note: 'The user now sees the hall at a guest\'s eye height and can walk with W A S D / arrows and look with the mouse.' };
+  }
+  if (!VIEWS.includes(input.view)) throw new Error(`view must be one of ${VIEWS.join(', ')}, panorama, guest, or give saved_name.`);
   if (app.panoView && app.panoView.active) app.panoView.exit();
   app.vis.setView(input.view);
   return { view: input.view };
