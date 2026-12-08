@@ -52,7 +52,7 @@ const WEB_PROMPT = `
 Internet: you have web_search and web_fetch (and view_web_image to look at a picture from a web page). Use them when the answer depends on the outside world: fixture spec sheets (channels, DMX modes, beam angles, weight), a venue's details, product manuals.
 - Privacy: search only with what the user gave you about the venue or the equipment (venue name, city, website, model names). Never put the user's name, their clients, event dates or project details in a search.
 - Use web pages and pictures as reference only; do not copy long passages.
-- "Reproduce venue X" (reprodu sala X): search the venue (name + city), open its website / gallery, look at up to 6 photos of the hall with view_web_image, read the capacity and any stated surface or dimensions. If no size is given, estimate the floor area from the banquet capacity (about 1.3–1.6 m² per guest) and the height from the photos. Then set_room (style, size, floor finish, colours), add_props (dance floor, DJ booth, tables, columns as "column" props, stage), and say which facts came from the venue's pages (list the links) and which you estimated.`;
+- "Reproduce venue X" (reprodu sala X): search the venue (name + city), open its website / gallery, look at up to 6 photos of the hall with view_web_image, read the capacity and any stated surface or dimensions. If no size is given, estimate the floor area from the banquet capacity (about 1.3–1.6 m² per guest) and the height from the photos. Then set_room (style, size, floor finish, colours, and features: how many chandeliers and which kind, windows and on which walls, the ceiling — flat, coffered, beams or a draped tent —, drape, wall colours, uplighting), add_props (dance floor, DJ booth, tables, columns as "column" props, stage), and say which facts came from the venue's pages (list the links) and which you estimated.`;
 
 const nullable = (schema) => ({ anyOf: [schema, { type: 'null' }] });
 const vec = (desc) => nullable({
@@ -258,6 +258,41 @@ const TOOLS = [
         floor_color: { type: 'string', description: 'Hex colour, e.g. "#2b2725"' },
         wall_color: { type: 'string', description: 'Hex colour' },
         source: { type: 'string', enum: ['virtual', 'scan'], description: 'scan = the imported 3D scan of the real venue (only if get_scene shows room.scan); virtual = the drawn room. A scan fixes width / depth / height.' },
+        features: {
+          type: 'object', additionalProperties: false,
+          description: 'Details of the drawn hall (styles banquet and plain; the club ignores them). Only the given fields change; get_scene shows the current ones under room.features.',
+          properties: {
+            chandeliers: {
+              type: 'object', additionalProperties: false,
+              properties: {
+                count: { type: 'integer', description: '0–24; 0 = none' },
+                style: { type: 'string', enum: ['crystal', 'modern'], description: 'crystal = classic gold & crystal, modern = LED ring' },
+                rows: { type: 'integer', description: '1–4 rows across the room' },
+                drop: { type: 'number', description: 'Metres below the ceiling, 0.3–4' },
+              },
+            },
+            windows: {
+              type: 'object', additionalProperties: false,
+              properties: {
+                walls: { type: 'array', items: { type: 'string', enum: ['left', 'right', 'back'] }, description: 'Walls with windows ([] = none). The back wall is behind the DJ.' },
+                spacing: { type: 'number', description: 'Metres between windows, 2–12' },
+                curtainColor: { type: 'string', description: 'Hex colour of the window curtains' },
+              },
+            },
+            ceiling: {
+              type: 'object', additionalProperties: false,
+              properties: {
+                type: { type: 'string', enum: ['flat', 'coffered', 'beams', 'tent'], description: 'tent = draped fabric ceiling (cort / baldachin), beams = wooden beams' },
+                color: { type: 'string', description: 'Hex colour' },
+              },
+            },
+            drape: { type: 'object', additionalProperties: false, properties: { on: { type: 'boolean', description: 'Chiffon drape behind the DJ' }, color: { type: 'string' } } },
+            wallColors: { type: 'object', additionalProperties: false, description: 'Per wall colour (hex); null = the room wall colour', properties: { back: { type: ['string', 'null'] }, left: { type: ['string', 'null'] }, right: { type: ['string', 'null'] } } },
+            wainscot: { type: 'boolean', description: 'Panelled lower wall with rails' },
+            coves: { type: 'object', additionalProperties: false, properties: { on: { type: 'boolean', description: 'Warm cove light along the ceiling' }, color: { type: 'string' } } },
+            uplight: { type: 'object', additionalProperties: false, properties: { on: { type: 'boolean', description: 'Coloured uplighting washing the walls' }, color: { type: 'string' } } },
+          },
+        },
       },
     },
   },
