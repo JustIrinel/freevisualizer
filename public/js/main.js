@@ -18,6 +18,7 @@ import { ClipRecorder } from './recorder.js';
 import { DmxShowController } from './dmx-show.js';
 import { PhotoViewController } from './photo-view.js';
 import { aimRotation } from './aim.js';
+import { normalizeScan, scanRoomSize } from './real-room.js';
 import { presetTargets } from './aim-tools.js';
 import { translatePage, tr, tp } from './i18n.js';
 import { expandToGroups, splitLocked, lockedIds, makeGroup, ungroup as ungroupItems, findGroup, groupMembers, pruneGroups } from './groups.js';
@@ -45,6 +46,10 @@ class App {
     this.assistant = new AssistantPanel(this);
     this.dmxShow = new DmxShowController(this);
     this.photoView = new PhotoViewController(this);
+    // A scanned venue that can't be loaded (file deleted, another computer): say so, the virtual room stands in.
+    this.vis.onScanStatus = (state, info) => {
+      if (state === 'error') toast(tr('Sala scanată nu s-a putut încărca ({err}). Arăt sala virtuală; reimport-o din Scenă → 🏠 Sala scanată.', { err: info.error }), 'error', 8000);
+    };
 
     // A click selects the whole group; Alt+click or double-click selects one object.
     this.vis.onPick = (id, { toggle, single }) => {
@@ -278,6 +283,8 @@ class App {
     this.project.camera = this.vis.getCamera();
     const name = (this.project.name || 'proiect').replace(/[^\p{L}\p{N} _.-]/gu, '').trim() || 'proiect';
     downloadJson(this.project, `${name}.freevis.json`);
+    // The scan itself (a big .glb) stays on this computer: on another one the project opens with the virtual room.
+    if (this.project.room.scan) toast(tr('Fișierul .json nu include sala scanată: pe alt calculator reimport-o din Scenă → 🏠 Sala scanată.'), 'info', 7000);
   }
 
   async importProject() {
@@ -708,6 +715,24 @@ class App {
     this.saveSoon();
     ui.renderAll(this);
     this.select(prop.id);
+  }
+
+  /**
+   * Scanned venue (scan-dialog.js): store its alignment and switch the room to it ('scan') or back
+   * to the virtual hall ('virtual', keeping the scan for later). The room box follows the scan.
+   */
+  setRoomScan(scan, source = 'scan') {
+    this.checkpoint();
+    const room = this.project.room;
+    if (scan) room.scan = normalizeScan(scan) || room.scan;
+    const next = source === 'scan' && room.scan ? 'scan' : 'virtual';
+    if (next === 'scan' && room.source !== 'scan') room.virtualSize = { width: room.width, depth: room.depth, height: room.height };
+    if (next === 'virtual' && room.source === 'scan' && room.virtualSize) Object.assign(room, room.virtualSize);
+    room.source = next;
+    if (next === 'scan') Object.assign(room, scanRoomSize(room.scan));
+    this.vis.buildRoom(room);
+    this.saveSoon();
+    ui.renderAll(this);
   }
 
   updateRoom(patch) {

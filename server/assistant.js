@@ -246,7 +246,7 @@ const TOOLS = [
   {
     name: 'set_room',
     strict: false,
-    description: 'Change the room. Only the given fields change.',
+    description: 'Change the room. Only the given fields change. With a scanned venue active (room.source "scan") size, style and colours come from the scan.',
     input_schema: {
       type: 'object', additionalProperties: false,
       properties: {
@@ -257,6 +257,7 @@ const TOOLS = [
         floor_finish: { type: 'string', enum: ['gloss', 'satin', 'matte'] },
         floor_color: { type: 'string', description: 'Hex colour, e.g. "#2b2725"' },
         wall_color: { type: 'string', description: 'Hex colour' },
+        source: { type: 'string', enum: ['virtual', 'scan'], description: 'scan = the imported 3D scan of the real venue (only if get_scene shows room.scan); virtual = the drawn room. A scan fixes width / depth / height.' },
       },
     },
   },

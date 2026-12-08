@@ -156,3 +156,41 @@ test('zip-lite reads ZIP64 archives (MatterPak exports)', async () => {
   assert.deepEqual([...files.keys()], ['scan/model.obj', 'scan/model.mtl']);
   assert.equal(new TextDecoder().decode(await files.get('scan/model.mtl')()), 'newmtl a');
 });
+
+test('clicking a wall turns the venue so that wall is behind the DJ (−z)', async () => {
+  const { turnsToBack } = await import('../public/js/real-room.js');
+  const pos = makeRoom({ unit: 1, up: 'y', turn: 0, W: 10, D: 6 });
+  const a = autoAlign(pos, null, { unit: 'm', up: '+y', yaw: 0 });
+  for (const [x, z] of [[0, -3], [5, 0], [0, 3], [-5, 0]]) {
+    const q = turnsToBack(x, z);
+    const t = turnAlignment(a, q);
+    // The clicked point, expressed in the file, ends up on the −z side after the turn.
+    const raw = [x - a.offset.x, 0.2, z - a.offset.z];
+    const [, , zz] = alignPoint(t, ...raw);
+    assert.ok(zz < -2.5, `wall at ${x},${z} → z ${zz} after ${q} turns`);
+  }
+  assert.equal(turnsToBack(0, -3), 0);
+});
+
+test('room.scan is cleaned on load and the room box follows it', async () => {
+  const { normalizeScan } = await import('../public/js/real-room.js');
+  const { normalizeProject } = await import('../public/js/project.js');
+  assert.equal(normalizeScan({ asset: '../../etc/passwd' }), null);
+  assert.equal(normalizeScan(null), null);
+  const asset = `${'a'.repeat(40)}.glb`;
+  const s = normalizeScan({ asset, up: 'sideways', unit: 'parsec', scale: 'x', brightness: 9, offset: { x: 1e9 }, bounds: { width: 18.27, depth: 12, height: 0.5 } });
+  assert.equal(s.up, '+y');
+  assert.equal(s.unit, 'm');
+  assert.equal(s.scale, 1);
+  assert.equal(s.brightness, 2);
+  assert.equal(s.offset.x, 1000);
+  assert.equal(s.bounds.height, 2);
+  const p = normalizeProject({ room: { style: 'banquet', source: 'scan', scan: { asset, bounds: { width: 18.27, depth: 12.04, height: 4.66 } } } });
+  assert.equal(p.room.source, 'scan');
+  assert.deepEqual([p.room.width, p.room.depth, p.room.height], [18.3, 12, 4.7]);
+  // A scan without a usable file falls back to the drawn room.
+  const bad = normalizeProject({ room: { source: 'scan', scan: { asset: 'nope.glb' } } });
+  assert.equal(bad.room.source, 'virtual');
+  assert.equal(bad.room.scan, undefined);
+  assert.equal(normalizeProject({}).room.source, 'virtual');
+});

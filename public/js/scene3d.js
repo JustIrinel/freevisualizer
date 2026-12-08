@@ -25,6 +25,9 @@ import { patchShadowChunks, patchHighlightKnee, ShadowAtlas, chooseCasters } fro
 import { PlanarReflection } from './reflections.js';
 import { Particles } from './particles.js';
 import { coverFit } from './photo-match.js';
+import { gltfLoader } from './models3d.js';
+import { bakedExposure } from './real-room.js';
+import { buildScanMeshes, scanCatcher, setBakedLevel, limitTexture } from './real-room3d.js';
 
 // Shadow lookups read one atlas texture; patched before any material compiles.
 const SHADOWS_OK = patchShadowChunks();
@@ -362,6 +365,9 @@ export class Visualizer {
     if (gobo.max !== goboMax) gobo.max = goboMax;
     this.reflection.enabled = q.reflections === 'planar';
     this.reflection.scale = q.reflectionScale || 0.5;
+    // A scanned venue reloads its textures at the new size limit.
+    if (this.room?.source === 'scan' && prev && prev.scanTextureMax !== q.scanTextureMax) this.buildRoom(this.room);
+    this._applyScanLook();
     this._applyFloors();
     const tone = q.toneMapping === 'agx' ? THREE.AgXToneMapping : THREE.ACESFilmicToneMapping;
     this.renderer.toneMapping = tone;
@@ -468,14 +474,19 @@ export class Visualizer {
       this.roomGroup.remove(c);
       c.traverse((o) => {
         o.geometry?.dispose();
-        if (o.material) for (const m of [].concat(o.material)) { m.map?.dispose(); m.dispose(); }
+        // A scan's materials and textures stay in this._scanCache for the next build.
+        if (o.material && !o.userData.scanShared) for (const m of [].concat(o.material)) { m.map?.dispose(); m.dispose(); }
       });
     }
     const w = room.width || 24;
     const d = room.depth || 24;
     const hgt = room.height || 6;
     this.venue = null;
-    if (room.style === 'banquet' || room.style === 'plain') {
+    this._scanToken = (this._scanToken || 0) + 1;
+    this.scanState = null;
+    if (room.source === 'scan' && room.scan) {
+      this._buildScanRoom(room, w, d, hgt);
+    } else if (room.style === 'banquet' || room.style === 'plain') {
       this.venue = buildVenue(room, this.roomGroup, this.ctx);
       this.venue.setHouse(this.houseLevel());
     } else {
@@ -485,12 +496,8 @@ export class Visualizer {
     this.ctx.roomBox.max.set(w / 2, hgt, d / 2);
     this.ctx.walls = room.walls !== false;
     this.room = room;
-    // Floor finish and shadows of the room.
-    this._unregisterFloors('room');
-    this.roomGroup.traverse((o) => { if (o.isMesh && o.userData.floor) this._registerFloor('room', o, 'room'); });
-    this._markShadows(this.roomGroup, 'room');
-    this._applyFloors();
-    if (room.walls !== false) {
+    this._finishRoom();
+    if (room.walls !== false || room.source === 'scan') {
       roomUniforms.uRoomMin.value.set(-w / 2, 0, -d / 2);
       roomUniforms.uRoomMax.value.set(w / 2, hgt, d / 2 + 50);
     } else {
@@ -498,6 +505,104 @@ export class Visualizer {
       roomUniforms.uRoomMax.value.set(1000, 1000, 1000);
     }
     this.room = room;
+  }
+
+  /** Floor finish and shadows of whatever is in the room group now. */
+  _finishRoom() {
+    this._unregisterFloors('room');
+    this.roomGroup.traverse((o) => { if (o.isMesh && o.userData.floor) this._registerFloor('room', o, 'room'); });
+    this._markShadows(this.roomGroup, 'room');
+    this._applyScanLook();
+    this._applyFloors();
+  }
+
+  /**
+   * Scanned venue (room.source 'scan'): loads the stored GLB once, then places it with the
+   * alignment. A newer build (another project, an alignment tweak) makes an older load drop out.
+   * onScanStatus(state, info): 'loading' | 'ready' { triangles } | 'error' { error }.
+   */
+  _buildScanRoom(room, w, d, hgt) {
+    const token = this._scanToken;
+    const asset = room.scan.asset;
+    // Dark ground under / around the scan: holes and the outside read as night, not as sky.
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(Math.max(w, d) * 4 + 40, Math.max(w, d) * 4 + 40), new THREE.MeshStandardMaterial({ color: '#0b0b0d', roughness: 0.95 }));
+    ground.rotation.x = -Math.PI / 2;
+    ground.position.y = -0.02;
+    ground.userData.isRoom = true;
+    ground.raycast = () => {};
+    this.roomGroup.add(ground, scanCatcher(w, d, hgt));
+    this.scanState = { status: 'loading', asset };
+    this.onScanStatus?.('loading', { asset });
+    this._loadScan(asset).then((cache) => {
+      if (token !== this._scanToken) return;
+      const { group, triangles } = buildScanMeshes(cache.scene, cache.materials, room.scan);
+      this.roomGroup.add(group);
+      this._finishRoom();
+      this.scanState = { status: 'ready', asset, triangles };
+      this.onScanStatus?.('ready', { asset, triangles });
+    }).catch((err) => {
+      if (token !== this._scanToken) return;
+      console.warn('scan', err);
+      this._buildDarkRoom({ ...room, walls: true }, w, d, hgt);
+      this._finishRoom();
+      this.scanState = { status: 'error', asset, error: err.message };
+      this.onScanStatus?.('error', { asset, error: err.message });
+    });
+  }
+
+  /** The scan's glTF scene with textures at most quality.scanTextureMax px (cached per asset and size). */
+  _loadScan(asset) {
+    const max = this.quality?.scanTextureMax || 2048;
+    const c = this._scanCache;
+    if (c && c.asset === asset && c.texMax === max) return Promise.resolve(c);
+    const l = this._scanLoading;
+    if (l && l.asset === asset && l.texMax === max) return l.promise;
+    const promise = (async () => {
+      const res = await fetch(`/api/models/${asset}`);
+      if (!res.ok) throw new Error(tr('Fișierul sălii scanate lipsește de pe acest calculator.'));
+      const gltf = await gltfLoader().parseAsync(await res.arrayBuffer(), '');
+      const aniso = Math.min(4, this.renderer.capabilities.getMaxAnisotropy());
+      gltf.scene.traverse((o) => {
+        if (!o.isMesh) return;
+        if (Array.isArray(o.material)) o.material = o.material[0];
+        const m = o.material;
+        if (m && m.map && !m.map.userData.limited) { limitTexture(m.map, max); m.map.anisotropy = aniso; m.map.userData.limited = true; }
+      });
+      this._disposeScanCache();
+      this._scanCache = { asset, texMax: max, scene: gltf.scene, materials: new Map() };
+      return this._scanCache;
+    })();
+    this._scanLoading = { asset, texMax: max, promise };
+    const clear = () => { if (this._scanLoading && this._scanLoading.promise === promise) this._scanLoading = null; };
+    promise.then(clear, clear);
+    return promise;
+  }
+
+  _disposeScanCache() {
+    const c = this._scanCache;
+    if (!c) return;
+    this._scanCache = null;
+    c.scene.traverse((o) => {
+      o.geometry?.dispose();
+      if (o.material) for (const m of [].concat(o.material)) { m.map?.dispose(); m.dispose(); }
+    });
+    for (const m of c.materials.values()) m.dispose();
+  }
+
+  /** The loaded scan's glTF scene (file units), for re-running the automatic alignment. */
+  scanSource() {
+    const c = this._scanCache;
+    return c && this.room?.scan && c.asset === this.room.scan.asset ? c.scene : null;
+  }
+
+  /** Baked light of the scan from the house-light slider / Night show; its furniture casts shadows on Clip. */
+  _applyScanLook() {
+    if (this.room?.source !== 'scan') return;
+    const h = this.houseLevel();
+    const e = bakedExposure(h, !!this.settings.nightShow, this.room.scan?.brightness ?? 1);
+    setBakedLevel(this.roomGroup, e, 1 - 0.75 * h);
+    const cast = !!this.quality?.scanShadows;
+    this.roomGroup.traverse((o) => { if (o.userData.scan) { o.receiveShadow = true; o.castShadow = cast && !o.userData.floor; } });
   }
 
   /** Original dark "club" room: flat colours, no decor. */
@@ -558,6 +663,7 @@ export class Visualizer {
     this.workLight.intensity = s.workLights ? 1.5 : h * 0.25;
     this.scene.environmentIntensity = (0.04 + h * 0.4 + (s.workLights ? 0.2 : 0)) * night.environment;
     if (this.venue) this.venue.setHouse(h);
+    this._applyScanLook();
     const dark = new THREE.Color(0x030305).multiplyScalar(night.background);
     const lit = new THREE.Color(0x2b2724);
     const c = dark.lerp(lit, h);

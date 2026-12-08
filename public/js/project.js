@@ -6,6 +6,7 @@ import { pruneGroups } from './groups.js';
 import { tripodMount, barSlots } from './prop-layout.js';
 import { aimRotation } from './aim.js';
 import { normalizePhotoMatch } from './photo-match.js';
+import { normalizeScan, scanRoomSize } from './real-room.js';
 
 export const PROJECT_VERSION = 1;
 export const AUTOSAVE_KEY = 'freevis.autosave.v1';
@@ -18,7 +19,7 @@ export function emptyProject(name = tr('Proiect nou')) {
   return {
     version: PROJECT_VERSION,
     name,
-    room: { style: 'plain', width: 24, depth: 20, height: 6, walls: true, grid: true, floorColor: '#9a9792', wallColor: '#bdbab4' },
+    room: { style: 'plain', source: 'virtual', width: 24, depth: 20, height: 6, walls: true, grid: true, floorColor: '#9a9792', wallColor: '#bdbab4' },
     settings: defaultSettings(),
     profiles: [],
     fixtures: [],
@@ -158,6 +159,11 @@ export function normalizeProject(raw) {
     p.room.style = banquet ? 'banquet' : 'dark';
     if (banquet) p.room.wallColor = '#d8cdbd';
   }
+  // Scanned venue (real-room.js): only kept when the stored model is named correctly.
+  const scan = normalizeScan(p.room.scan);
+  if (scan) p.room.scan = scan; else delete p.room.scan;
+  p.room.source = p.room.source === 'scan' && scan ? 'scan' : 'virtual';
+  if (p.room.source === 'scan') Object.assign(p.room, scanRoomSize(scan));
   p.settings = { ...base.settings, ...(raw && raw.settings) };
   p.profiles = Array.isArray(p.profiles) ? p.profiles : [];
   p.fixtures = (Array.isArray(p.fixtures) ? p.fixtures : []).filter((f) => f && typeof f === 'object').map((f) => ({

@@ -34,23 +34,62 @@ function sendJson(res, code, obj) {
   res.end(JSON.stringify(obj));
 }
 
-/** Raw request body as a Buffer (3D models, images). */
-function readRaw(req, limit = 60 * 1024 * 1024) {
-  return new Promise((resolve, reject) => {
-    let size = 0;
-    const chunks = [];
-    req.on('data', (c) => {
-      size += c.length;
-      if (size > limit) { reject(new Error(tr(req, 'Fișier prea mare'))); req.destroy(); return; }
-      chunks.push(c);
-    });
-    req.on('end', () => resolve(Buffer.concat(chunks)));
-    req.on('error', reject);
-  });
-}
-
 const MODEL_EXT = { glb: 'model/gltf-binary', '3ds': 'application/octet-stream', png: 'image/png', jpg: 'image/jpeg' };
 const MODEL_FILE = /^[a-f0-9]{40}\.(glb|3ds|png|jpg)$/;
+// Scanned venues (GLB) can be big; panoramas are large JPEGs. Everything else stays small.
+const MB = 1024 * 1024;
+const MODEL_LIMIT = { glb: 500 * MB, jpg: 60 * MB, png: 60 * MB, '3ds': 60 * MB };
+
+/**
+ * Streams an upload straight to disk (no whole file in memory), hashing it on the way.
+ * Resolves { file, size } named by content hash (dedup), or { file: null } for an empty body.
+ */
+function saveStreamed(req, dir, ext, limit) {
+  return new Promise((resolve, reject) => {
+    const declared = Number(req.headers['content-length']);
+    if (declared > limit) { req.resume(); reject(Object.assign(new Error(tr(req, 'Fișier prea mare')), { status: 413 })); return; }
+    const tmp = path.join(dir, `.upload-${process.pid}-${crypto.randomBytes(6).toString('hex')}.tmp`);
+    const out = fs.createWriteStream(tmp);
+    const hash = crypto.createHash('sha1');
+    let size = 0;
+    let done = false;
+    const fail = (err) => {
+      if (done) return;
+      done = true;
+      out.destroy();
+      fs.rm(tmp, { force: true }, () => {});
+      reject(err);
+    };
+    req.on('data', (c) => {
+      if (done) return;
+      size += c.length;
+      if (size > limit) { fail(Object.assign(new Error(tr(req, 'Fișier prea mare')), { status: 413 })); req.destroy(); return; }
+      hash.update(c);
+      if (!out.write(c)) { req.pause(); out.once('drain', () => req.resume()); }
+    });
+    req.on('end', () => {
+      if (done) return;
+      out.end(() => {
+        if (done) return;
+        done = true;
+        if (!size) { fs.rm(tmp, { force: true }, () => {}); resolve({ file: null, size: 0 }); return; }
+        const file = `${hash.digest('hex')}.${ext}`;
+        const dest = path.join(dir, file);
+        try {
+          if (fs.existsSync(dest)) fs.rmSync(tmp, { force: true });
+          else fs.renameSync(tmp, dest);
+          resolve({ file, size });
+        } catch (err) {
+          fs.rm(tmp, { force: true }, () => {});
+          reject(err);
+        }
+      });
+    });
+    req.on('error', fail);
+    req.on('aborted', () => fail(new Error('aborted')));
+    out.on('error', fail);
+  });
+}
 
 function readBody(req, limit = 20 * 1024 * 1024) {
   return new Promise((resolve, reject) => {
@@ -260,12 +299,14 @@ function createApp(opts = {}) {
     if (p === '/api/models' && req.method === 'POST') {
       const ext = String(url.searchParams.get('ext') || '').toLowerCase();
       if (!MODEL_EXT[ext]) return sendJson(res, 400, { error: tr(req, 'Format nesuportat') });
-      const buf = await readRaw(req);
-      if (!buf.length) return sendJson(res, 400, { error: tr(req, 'Fișier gol') });
-      const file = `${crypto.createHash('sha1').update(buf).digest('hex')}.${ext}`;
-      const dest = path.join(MODELS, file);
-      if (!fs.existsSync(dest)) fs.writeFileSync(dest, buf);
-      return sendJson(res, 200, { file });
+      let saved;
+      try {
+        saved = await saveStreamed(req, MODELS, ext, MODEL_LIMIT[ext]);
+      } catch (err) {
+        return sendJson(res, err.status || 500, { error: err.message });
+      }
+      if (!saved.file) return sendJson(res, 400, { error: tr(req, 'Fișier gol') });
+      return sendJson(res, 200, { file: saved.file, size: saved.size });
     }
     const modelMatch = /^\/api\/models\/([^/]+)$/.exec(p);
     if (modelMatch && req.method === 'GET') {

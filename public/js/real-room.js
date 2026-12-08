@@ -285,6 +285,17 @@ export function turnAlignment(a, quarterTurns) {
   return { ...a, yaw, offset: { x: r(ox), y: o.y, z: r(oz) }, bounds };
 }
 
+/** Quarter turns (for turnAlignment) that bring a point of the room to the back wall (−z), where the DJ stands. */
+export function turnsToBack(x, z) {
+  let best = 0;
+  let bestZ = Infinity;
+  for (let q = 0; q < 4; q++) {
+    const pz = apply3(yawMatrix(90 * q), x, 0, z)[2];
+    if (pz < bestZ - 1e-9) { bestZ = pz; best = q; }
+  }
+  return best;
+}
+
 // ------------------------------------------------------------------ baked light
 /**
  * How bright the scan's own (photographed) light shows: follows the house-light slider,
@@ -295,4 +306,39 @@ export function bakedExposure(house, night = false, brightness = 1) {
   const h = Math.max(0, Math.min(1, Number(house) || 0));
   const b = Math.max(0.3, Math.min(2, Number(brightness) || 1));
   return (0.02 + 0.98 * Math.sqrt(h)) * (night ? 0.35 : 1) * b;
+}
+
+// ------------------------------------------------------------------ project data
+export const SCAN_FILE = /^[a-f0-9]{40}\.glb$/;
+export const SCAN_FORMATS = ['glb', 'obj', 'matterpak'];
+
+/**
+ * room.scan as stored in a project (null when unusable):
+ * { asset, format, name, triangles, up, unit, scale, yaw, flip, offset {x,y,z}, brightness, bounds {width,depth,height} }
+ */
+export function normalizeScan(s) {
+  if (!s || typeof s !== 'object' || !SCAN_FILE.test(String(s.asset || ''))) return null;
+  const num = (v, lo, hi, d) => (v !== null && v !== '' && Number.isFinite(Number(v)) ? Math.min(hi, Math.max(lo, Number(v))) : d);
+  const o = s.offset || {};
+  const b = s.bounds || {};
+  return {
+    asset: s.asset,
+    format: SCAN_FORMATS.includes(s.format) ? s.format : 'glb',
+    name: String(s.name || '').slice(0, 120),
+    triangles: Math.max(0, Math.round(Number(s.triangles) || 0)),
+    up: UP_AXES.includes(s.up) ? s.up : '+y',
+    unit: Object.prototype.hasOwnProperty.call(UNITS, s.unit) ? s.unit : 'm',
+    scale: num(s.scale, 1e-4, 100, 1),
+    yaw: num(s.yaw, -360, 360, 0),
+    flip: !!s.flip,
+    offset: { x: num(o.x, -1000, 1000, 0), y: num(o.y, -1000, 1000, 0), z: num(o.z, -1000, 1000, 0) },
+    brightness: num(s.brightness, 0.3, 2, 1),
+    bounds: { width: num(b.width, 1, 500, 20), depth: num(b.depth, 1, 500, 20), height: num(b.height, 2, 60, 5) },
+  };
+}
+
+/** Room size (metres, rounded to 10 cm) that the rest of the app uses for a scan. */
+export function scanRoomSize(scan) {
+  const r = (v) => Math.round(v * 10) / 10;
+  return { width: r(scan.bounds.width), depth: r(scan.bounds.depth), height: r(scan.bounds.height) };
 }

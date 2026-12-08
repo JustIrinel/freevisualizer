@@ -5,6 +5,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const net = require('net');
+const http = require('http');
 const { createApp } = require('../server/app');
 
 const rnd = () => 20000 + Math.floor(Math.random() * 20000);
@@ -47,6 +48,25 @@ test('3D models: upload, content-hash name, served back; bad names rejected', as
   assert.deepStrictEqual(back, body);
   assert.strictEqual((await fetch(`http://127.0.0.1:${port}/api/models?ext=exe`, { method: 'POST', body })).status, 400);
   assert.strictEqual((await fetch(`http://127.0.0.1:${port}/api/models/..%2Fsettings.json`)).status, 400);
+  // Same bytes again: same name, one file on disk, no temporary leftovers.
+  const again = await (await fetch(`http://127.0.0.1:${port}/api/models?ext=glb`, { method: 'POST', body })).json();
+  assert.strictEqual(again.file, file);
+  assert.strictEqual(again.size, body.length);
+  assert.deepStrictEqual(fs.readdirSync(path.join(dataDir, 'models')), [file]);
+  // Streamed in chunks (a scanned venue is uploaded this way): hash matches the whole content.
+  const big = Buffer.alloc(3 * 1024 * 1024 + 17, 7);
+  const chunked = new ReadableStream({ start(c) { for (let i = 0; i < big.length; i += 65536) c.enqueue(big.subarray(i, i + 65536)); c.close(); } });
+  const bigUp = await (await fetch(`http://127.0.0.1:${port}/api/models?ext=glb`, { method: 'POST', body: chunked, duplex: 'half' })).json();
+  assert.strictEqual(bigUp.file, `${require('crypto').createHash('sha1').update(big).digest('hex')}.glb`);
+  // Empty body and an oversized declared length are refused before anything is stored.
+  assert.strictEqual((await fetch(`http://127.0.0.1:${port}/api/models?ext=jpg`, { method: 'POST', body: '' })).status, 400);
+  const tooBig = await new Promise((resolve) => {
+    const r = http.request({ host: '127.0.0.1', port, path: '/api/models?ext=jpg', method: 'POST', headers: { 'content-length': String(61 * 1024 * 1024) } }, (res) => { res.resume(); resolve(res.statusCode); });
+    r.on('error', () => resolve('reset'));
+    r.write('x');
+  });
+  assert.strictEqual(tooBig, 413);
+  assert.deepStrictEqual(fs.readdirSync(path.join(dataDir, 'models')).sort(), [file, bigUp.file].sort());
   await app.stop();
 });
 

@@ -12,6 +12,7 @@ import { tr, tp, lang, setLang } from './i18n.js';
 import { exactGroup, groupMembers } from './groups.js';
 import { describeBeam } from './aim-tools.js';
 import { nightShowPatch } from './night-show.js';
+import { scanRoomDialog } from './scan-dialog.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -40,6 +41,7 @@ export function bindStatic(app) {
     demo: () => app.toggleDemo(),
     record: () => recordDialog(app),
     present: () => window.freevisDesktop && window.freevisDesktop.togglePresent(),
+    'scan-room': () => scanRoomDialog(app),
   };
   app.actions = actions;
   document.body.addEventListener('click', (e) => {
@@ -327,6 +329,15 @@ function renderRoomForm(app) {
   const r = app.project.room;
   const form = $('roomForm');
   form.innerHTML = '';
+  if (r.source === 'scan' && r.scan) {
+    // The scan decides size, walls and colours: only the floor finish and the way back stay here.
+    form.append(
+      h('p', { class: 'muted small' }, tr('Sala scanată: {w} × {d} × {h} m (dimensiunile vin din scanare).', { w: r.width, d: r.depth, h: r.height })),
+      field(tr('Finisaj podea'), floorFinishSelect(r.floorFinish || 'satin', (v) => app.updateRoom({ floorFinish: v }))),
+      h('button', { onclick: () => app.setRoomScan(null, 'virtual') }, tr('Înapoi la sala virtuală')),
+    );
+    return;
+  }
   const style = h('select', {}, Object.entries(ROOM_STYLES).map(([k, label]) => h('option', { value: k, selected: (r.style || 'dark') === k }, label)));
   style.addEventListener('change', () => app.updateRoom({ style: style.value }));
   form.append(
