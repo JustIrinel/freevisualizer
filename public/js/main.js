@@ -16,6 +16,7 @@ import { AssistantPanel } from './assistant.js';
 import { DmxMonitor } from './dmx-monitor.js';
 import { ClipRecorder } from './recorder.js';
 import { aimRotation } from './aim.js';
+import { presetTargets } from './aim-tools.js';
 import { translatePage, tr, tp } from './i18n.js';
 import { expandToGroups, splitLocked, lockedIds, makeGroup, ungroup as ungroupItems, findGroup, groupMembers, pruneGroups } from './groups.js';
 
@@ -535,6 +536,22 @@ class App {
       return { rotation: aimRotation(from, point) };
     });
     toast(ids.length > 1 ? tr('Am îndreptat {n} fixturi spre punctul ales.', { n: ids.length }) : tr('Fixtura bate acum spre punctul ales.'));
+  }
+
+  /** Aiming preset for the selected fixtures: 'floor' (dance floor), 'fan', 'cross'. */
+  aimSelectionPreset(preset) {
+    const ids = this.selectedIds.filter((id) => this.isFixture(id));
+    if (!ids.length) return;
+    const floor = this.project.props.find((p) => p.type === 'dancefloor');
+    const area = floor
+      ? { x: floor.position.x, z: floor.position.z, width: (floor.params && floor.params.width) || 8, depth: (floor.params && floor.params.depth) || 7 }
+      : { x: 0, z: 0, width: 8, depth: 7 };
+    const items = ids.map((id) => this.findItem(id));
+    const from = items.map((it) => this.vis.emitterOrigin(it.id) || it.position);
+    const targets = presetTargets(preset, from, area);
+    const byId = new Map(items.map((it, i) => [it.id, aimRotation(from[i], targets[i])]));
+    this.updateItems(ids, (it) => ({ rotation: byId.get(it.id) }));
+    toast(tr('Am îndreptat {n} fixturi.', { n: ids.length }));
   }
 
   /** Same value on one axis for all selected (taken from the last selected). */

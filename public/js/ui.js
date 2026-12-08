@@ -10,6 +10,7 @@ import { FLOOR_FINISHES, floorFinishLabels } from './quality.js';
 import { recordDialog } from './recorder.js';
 import { tr, tp, lang, setLang } from './i18n.js';
 import { exactGroup, groupMembers } from './groups.js';
+import { describeBeam } from './aim-tools.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -478,6 +479,44 @@ function aimButton(app) {
   }, tr('🎯 Țintește un punct'));
 }
 
+/** Quick aiming of the selection on the dance floor. */
+function aimPresets(app) {
+  return h('div', { class: 'preset-buttons' },
+    h('button', { title: tr('Toate bat în mijlocul ringului de dans'), onclick: () => app.aimSelectionPreset('floor') }, tr('Spre ringul de dans')),
+    app.selectedIds.length > 1 ? h('button', { title: tr('Răsfirate pe lățimea ringului, de la stânga la dreapta'), onclick: () => app.aimSelectionPreset('fan') }, tr('Evantai')) : null,
+    app.selectedIds.length > 1 ? h('button', { title: tr('Cele din stânga bat în dreapta și invers'), onclick: () => app.aimSelectionPreset('cross') }, tr('Încrucișat')) : null);
+}
+
+/**
+ * Where the beam goes, in words, updated live; plus a white test beam (everything open,
+ * pan / tilt left as they are) to check the aim.
+ */
+function beamReadout(app, f) {
+  const text = h('div', { class: 'muted small beam-readout' }, '…');
+  const p = app.profile(f.profileId);
+  const testable = p.channels.map((c, i) => [c, i]).filter(([c]) => !['pan', 'panFine', 'tilt', 'tiltFine'].includes(c.type));
+  const isTesting = () => testable.length > 0 && testable.every(([, i]) => app.dmx.hasOverride(f.universe, f.address + i));
+  const btn = h('button', { title: tr('Aprinde fixtura alb, deschisă, fără gobo / prismă, ca să vezi exact unde bate') });
+  const label = () => { btn.textContent = isTesting() ? tr('✕ Oprește raza de test') : tr('🔦 Rază de test (albă)'); };
+  btn.addEventListener('click', () => {
+    if (isTesting()) for (const [, i] of testable) app.dmx.clearOverrides(f.universe, f.address + i, 1);
+    else for (const [c, i] of testable) app.dmx.setOverride(f.universe, f.address + i, c.type === 'zoom' ? 0 : locateValue(c));
+    label();
+  });
+  label();
+  const update = () => {
+    if (!text.isConnected) { clearInterval(timer); return; }
+    const o = app.vis.objects.get(f.id);
+    const e = o && o.model.emitter && o.model.emitter();
+    const s = app.states && app.states.get(f.id);
+    if (!e) { text.textContent = tr('Aprinde fixtura ca să vezi unde bate.'); return; }
+    text.textContent = describeBeam(e.pos, e.dir, s ? s.beamAngle : p.beamAngle[0], app.project.room).text;
+  };
+  const timer = setInterval(update, 400);
+  setTimeout(update, 50);
+  return [h('h4', {}, tr('Încotro bate')), text, btn];
+}
+
 /** Position, rotation, mounting presets and aiming for one object. */
 function transformSection(app, item, isFixture) {
   return [
@@ -490,6 +529,8 @@ function transformSection(app, item, isFixture) {
       onclick: () => app.updateItem(item.id, { rotation: { ...rot, y: app.findItem(item.id).rotation.y } }),
     }, label))) : null,
     isFixture ? aimButton(app) : null,
+    isFixture ? aimPresets(app) : null,
+    ...(isFixture ? beamReadout(app, item) : []),
   ];
 }
 
@@ -561,6 +602,7 @@ function renderGroupInspector(app, el) {
       onclick: () => app.updateItems(fixtures.map((f) => f.id), (f) => ({ rotation: { ...rot, y: f.rotation.y } })),
     }, label))) : null,
     fixtures.length ? aimButton(app) : null,
+    fixtures.length ? aimPresets(app) : null,
     fixtures.length ? h('h4', {}, tr('Adrese DMX (de la stânga la dreapta)')) : null,
     fixtures.length ? h('div', { class: 'grid3' },
       field(tr('Univers'), universe), field(tr('Adresă start'), start),
