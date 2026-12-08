@@ -16,6 +16,7 @@ const _v1 = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
 
 const BEAM_LENGTH = 22;
+const WHITE = [1, 1, 1];
 const PRISM_BEAMS = 16;
 const GOBO_TYPES = new Set(['gobo', 'gobo2', 'goboRot', 'gobo2Rot', 'prism', 'prism2', 'prismRot', 'prism2Rot', 'frost']);
 
@@ -529,7 +530,9 @@ class MovingHeadModel extends BaseModel {
     const angle = this.projActive ? THREE.MathUtils.radToDeg(Math.atan(layout.fieldTan)) * 2 : s.beamAngle;
     // A gobo blocks part of the light, and a projection must not burn out to a white blob.
     const share = !this.projActive ? 1 : layout.wheels.length ? 0.22 : layout.copies.length > 1 ? 0.45 : 0.6;
-    this.updateLight(s.color, s.intensity * share, angle, this.profile.style === 'wash' ? 130 : 170);
+    // A split colour is drawn by the projection itself (two colours): the light stays white.
+    const lightColor = this.projActive && layout.split ? WHITE : s.color;
+    this.updateLight(lightColor, s.intensity * share, angle, this.profile.style === 'wash' ? 130 : 170);
     // The projection draws the edge itself; the cone must cover the whole texture.
     if (this.light && this.projActive) this.light.angle = Math.min(Math.PI / 2.2, Math.atan(layout.fieldTan));
   }
@@ -538,6 +541,88 @@ class MovingHeadModel extends BaseModel {
     if (this.ctx.goboLights) this.ctx.goboLights.unregister(this);
     if (this.proj) this.proj.dispose();
     super.dispose();
+  }
+}
+
+// ------------------------------------------------------------------ B-Eye (7 rotating lenses)
+const BEYE_PITCH = 0.074;
+const BEYE_SPREAD = 13; // ° an outer bead's beam leans outwards at the widest zoom
+
+/**
+ * "Bee eye" wash: round head with 7 hex lenses (one RGBW bead behind each) that turn together,
+ * and an RGB auxiliary ring around the face. Each bead has its own beam; when the zoom opens
+ * the outer beams lean outwards, so turning the lenses sweeps them around (kaleidoscope).
+ */
+class BEyeModel extends BaseModel {
+  constructor(fixture, profile, ctx) {
+    super(fixture, profile, ctx);
+    const [bw, bh, bd] = [0.3, 0.1, 0.24];
+    this.root.add(movingBase(bw, bh, bd, fixture.address));
+    this.yoke = new THREE.Group();
+    this.yoke.position.y = 0.01 + bh + 0.018;
+    this.yoke.add(yokeArms(0.3, 0.25, 0.13));
+    this.root.add(this.yoke);
+    this.head = new THREE.Group();
+    this.head.position.y = 0.25 - 0.13 * 0.42;
+    this.yoke.add(this.head);
+    const built = roundHead(0.135, 0.2, 0.125, null);
+    this.head.add(built.group);
+    const frontY = built.frontY;
+
+    // Lens plate: 7 hex lenses, turning with the lens rotation channel.
+    this.lensPlate = new THREE.Group();
+    this.lensPlate.position.y = frontY + 0.004;
+    this.head.add(this.lensPlate);
+    this.beads = hex7Layout(BEYE_PITCH).map(([x, z]) => {
+      const mat = lensMaterial(null);
+      const hexLens = new THREE.Mesh(new THREE.CylinderGeometry(BEYE_PITCH * 0.55, BEYE_PITCH * 0.55, 0.012, 6), mat);
+      hexLens.position.set(x, 0, z);
+      this.lensPlate.add(hexLens);
+      const beam = new Beam();
+      beam.mesh.position.set(x, 0.007, z);
+      this.lensPlate.add(beam.mesh);
+      this.beams.push(beam);
+      return { x, z, mat, beam };
+    });
+    this.beam = this.beads[3].beam; // centre bead (mirror ball, emitter())
+    // Auxiliary RGB ring around the face.
+    this.auxMat = lensMaterial(null);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.128, 0.008, 10, 48), this.auxMat);
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = frontY;
+    this.head.add(ring);
+
+    this.beamOrigin = new THREE.Group();
+    this.beamOrigin.position.y = frontY;
+    this.head.add(this.beamOrigin);
+    const light = this.createLight(profile.beamAngle[1] + BEYE_SPREAD * 2);
+    if (light) this.beamOrigin.add(light);
+    this.addLabel();
+    this.label.position.y = 0.6;
+    this.motor = motorLimits(profile);
+    this.panAxis = createAxis();
+    this.tiltAxis = createAxis();
+  }
+
+  update(s, g, dt) {
+    this.lastState = s;
+    const step = Math.min(0.5, dt || 0);
+    this.yoke.rotation.y = THREE.MathUtils.degToRad(stepAxis(this.panAxis, s.pan, this.motor.pan, step, s.ptSpeed ?? 1));
+    this.head.rotation.x = THREE.MathUtils.degToRad(stepAxis(this.tiltAxis, s.tilt, this.motor.tilt, step, s.ptSpeed ?? 1));
+    this.lensPlate.rotation.y = s.lensRot || 0;
+    const px = s.pixels || [];
+    const spread = Math.tan(THREE.MathUtils.degToRad(BEYE_SPREAD * (s.zoom || 0))) / BEYE_PITCH;
+    const gain = beamGain(s.beamAngle, g.haze) * 0.75;
+    this.beads.forEach((b, i) => {
+      const p = px[i] || { color: s.color, intensity: s.intensity };
+      setLens(b.mat, p.color, p.intensity, 6);
+      b.beam.aim(b.x * spread, b.z * spread);
+      b.beam.set(p.color, p.intensity * gain, s.beamAngle);
+    });
+    const aux = px[7];
+    setLens(this.auxMat, aux ? aux.color : [0, 0, 0], aux ? aux.intensity : 0, 4);
+    // One spot light for the whole face (the beads together).
+    this.updateLight(s.color, s.intensity, s.beamAngle + BEYE_SPREAD * 2 * (s.zoom || 0), 150);
   }
 }
 
@@ -1115,7 +1200,7 @@ export function createFixtureModel(fixture, profile, ctx) {
 
 function createProcedural(fixture, profile, ctx) {
   switch (profile.kind) {
-    case 'moving': return new MovingHeadModel(fixture, profile, ctx);
+    case 'moving': return profile.style === 'beye' ? new BEyeModel(fixture, profile, ctx) : new MovingHeadModel(fixture, profile, ctx);
     case 'bar': case 'blinder': return new PixelModel(fixture, profile, ctx);
     case 'retro': return new RetroModel(fixture, profile, ctx);
     case 'spark': return new SparkModel(fixture, profile, ctx);

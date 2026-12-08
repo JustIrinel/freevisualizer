@@ -236,11 +236,15 @@ const quadFragment = /* glsl */ `
   uniform vec3 uCopies[${MAX_COPIES}];
   uniform vec4 uCell[2];
   uniform vec2 uRot[2];
+  uniform float uShift[2];
+  uniform vec3 uSplitA;
+  uniform vec3 uSplitB;
+  uniform float uSplitT;
   varying vec2 vUv;
   // Colour glass gobos (dichroic) tint the light: the atlas is RGB.
-  vec3 wheel(vec4 c, vec2 rot, vec2 v) {
+  vec3 wheel(vec4 c, vec2 rot, float shift, vec2 v) {
     if (c.w < 0.5) return vec3(1.0);
-    vec2 r = vec2(rot.x * v.x - rot.y * v.y, rot.y * v.x + rot.x * v.y);
+    vec2 r = vec2(rot.x * v.x - rot.y * v.y, rot.y * v.x + rot.x * v.y) + vec2(shift, 0.0);
     // Frost: a much blurrier mip level, fading towards the gobo's average light.
     vec3 g = texture2D(uAtlas, c.xy + (r * 0.5 + 0.5) * c.z, uFrost * 6.0).rgb;
     return mix(g, vec3(0.45), uFrost * 0.55);
@@ -257,7 +261,10 @@ const quadFragment = /* glsl */ `
       float ap = 1.0 - smoothstep(1.0 - soft, 1.0 + soft * 0.4, r);
       // A little brighter in the middle, like a real lens (and softer with frost).
       ap *= 1.0 - 0.25 * r * r * (1.0 - uFrost);
-      sum += uCopies[k].z * ap * wheel(uCell[0], uRot[0], v) * wheel(uCell[1], uRot[1], v);
+      // Colour wheel between two slots: colour A on one side, B on the other (the edge moves across).
+      vec3 tint = vec3(1.0);
+      if (uSplitT > 0.0) tint = mix(uSplitA, uSplitB, smoothstep(-0.03, 0.03, v.x - (1.0 - 2.0 * uSplitT)));
+      sum += uCopies[k].z * ap * tint * wheel(uCell[0], uRot[0], uShift[0], v) * wheel(uCell[1], uRot[1], uShift[1], v);
     }
     gl_FragColor = vec4(min(sum, vec3(1.0)), 1.0);
   }
@@ -276,6 +283,10 @@ function getQuad() {
       uCopies: { value: Array.from({ length: MAX_COPIES }, () => new THREE.Vector3()) },
       uCell: { value: [new THREE.Vector4(), new THREE.Vector4()] },
       uRot: { value: [new THREE.Vector2(1, 0), new THREE.Vector2(1, 0)] },
+      uShift: { value: [0, 0] },
+      uSplitA: { value: new THREE.Vector3(1, 1, 1) },
+      uSplitB: { value: new THREE.Vector3(1, 1, 1) },
+      uSplitT: { value: 0 },
     },
     vertexShader: quadVertex,
     fragmentShader: quadFragment,
@@ -341,9 +352,12 @@ export class ProjectionTexture {
     u.uFrost.value = L.frost;
     u.uCount.value = Math.min(MAX_COPIES, L.copies.length);
     L.copies.forEach((c, i) => { if (i < MAX_COPIES) u.uCopies.value[i].set(c.x, c.y, c.w); });
+    u.uSplitT.value = L.split ? L.split.t : 0;
+    if (L.split) { u.uSplitA.value.fromArray(L.split.a); u.uSplitB.value.fromArray(L.split.b); }
     for (let w = 0; w < 2; w++) {
       const wheel = L.wheels[w];
       const cell = u.uCell.value[w];
+      u.uShift.value[w] = wheel ? wheel.shift || 0 : 0;
       if (!wheel) { cell.set(0, 0, 0, 0); continue; }
       const index = cellFor(wheel);
       if (wheel.image && typeof imageCells.get(wheel.image) !== 'number') this.waiting = true;

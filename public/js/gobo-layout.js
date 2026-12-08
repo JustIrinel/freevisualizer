@@ -78,7 +78,7 @@ export function prismCopies(prisms, beamAngleDeg) {
 
 /**
  * Everything needed to draw the projection of a fixture:
- * { active, beamTan, fieldTan, copies, wheels: [{ design, image, angle }], frost, key }.
+ * { active, beamTan, fieldTan, copies, wheels: [{ design, image, angle, shift }], frost, split: { a, b, t } | null, key }.
  * `active` is false for an open beam without prism or frost (plain spot).
  */
 export function projectionLayout(state, profile, beamAngleDeg = state.beamAngle) {
@@ -89,17 +89,23 @@ export function projectionLayout(state, profile, beamAngleDeg = state.beamAngle)
     design: designIndex(w, g.slot),
     image: goboImage(profile, w, g.slot),
     angle: g.angle || 0,
+    // Jitter: the wheel jiggles, so the image moves sideways (share of the beam radius).
+    shift: g.shift || 0,
   })).filter((g) => g.slot > 0);
+  // Colour wheel between two slots: half the beam in one colour, half in the other.
+  const cs = state.colorSplit;
+  const split = cs && cs.t > 0.03 && cs.t < 0.97 ? { a: cs.a, b: cs.b, t: cs.t } : null;
   const copies = prismCopies(state.prisms, beamAngleDeg);
   let reach = 0;
   for (const c of copies) reach = Math.max(reach, Math.hypot(c.x, c.y));
   const fieldTan = (reach + beamTan) * 1.06;
-  const active = wheels.length > 0 || copies.length > 1 || frost > 0.02;
+  const active = wheels.length > 0 || copies.length > 1 || frost > 0.02 || !!split;
   const r = (v, k = 1000) => Math.round(v * k);
   const key = active ? [
     r(beamTan, 10000), r(frost, 100), copies.length,
-    ...wheels.map((g) => `${g.design}:${g.image || ''}:${r(g.angle)}`),
+    ...wheels.map((g) => `${g.design}:${g.image || ''}:${r(g.angle)}:${r(g.shift, 100)}`),
+    split ? `s${r(split.t, 100)}:${split.a.map((x) => r(x, 20)).join(',')}:${split.b.map((x) => r(x, 20)).join(',')}` : '',
     ...copies.slice(0, 2).map((c) => `${r(c.x, 10000)},${r(c.y, 10000)}`),
   ].join('|') : '';
-  return { active, beamTan, fieldTan, copies, wheels, frost, key };
+  return { active, beamTan, fieldTan, copies, wheels, frost, split, key };
 }
