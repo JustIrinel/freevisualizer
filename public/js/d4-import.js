@@ -122,7 +122,13 @@ function convertAttribute(attr) {
   if (/shutter|strob/.test(text)) return { type: 'strobe', ...base, ranges: strobeRanges(funcs) };
   if (/dimmer|intensity|master/.test(text) || (group === 'I' && !MIX.some(([, re]) => re.test(text)))) return { type: 'dimmer', ...base };
   if (/fog|smoke|haze|pump/.test(text)) return { type: 'fog', ...base };
-  if (/zoom/.test(text)) return { type: 'zoom', ...base };
+  if (/zoom/.test(text)) {
+    // Functions named wide → narrow (or big → small): DMX 0 is the widest beam.
+    const names = funcs.map((f) => f.name.toLowerCase());
+    const invert = names.length > 0 && (/wide|big|large/.test(names[0]) || /narrow|small/.test(names[names.length - 1])
+      || /wide.*(narrow|small)|(big|large).*small/.test(names[0]));
+    return { type: 'zoom', ...base, ...(invert ? { invert: true } : {}) };
+  }
   if (/prism/.test(text)) {
     let last = 3;
     const ranges = funcs.map((f) => {

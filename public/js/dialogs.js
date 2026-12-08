@@ -434,6 +434,10 @@ export async function profileEditor(app, source) {
           : p.kind === 'retro' ? h('label', { class: 'inline', title: tr('Becurile se aprind/sting lin și se înroșesc când sunt dimate, ca filamentele adevărate') },
             h('input', { type: 'checkbox', checked: p.tungsten !== false, onchange: (e) => { p.tungsten = e.target.checked; } }), tr('Emulare bec cu filament'))
             : h('span')),
+      p.kind === 'moving' ? h('div', { class: 'grid3' },
+        field(tr('Timp pan complet (s)'), numberInput((p.motion && p.motion.pan) || 0, (v) => { p.motion = { ...(p.motion || {}), pan: v || undefined }; }, { min: 0, max: 30, step: 0.1 }), tr('Cât îi ia aparatului să facă tot pan-ul la viteză maximă (0 = valoare tipică)')),
+        field(tr('Timp tilt complet (s)'), numberInput((p.motion && p.motion.tilt) || 0, (v) => { p.motion = { ...(p.motion || {}), tilt: v || undefined }; }, { min: 0, max: 30, step: 0.1 }), tr('Cât îi ia aparatului să facă tot tilt-ul la viteză maximă (0 = valoare tipică)')),
+        field(tr('Lux la 2 m'), numberInput(p.lux2m || 0, (v) => { p.lux2m = v || undefined; }, { min: 0, max: 200000, step: 10 }), tr('Din fișa tehnică, la zoom minim (0 = necunoscut)'))) : null,
       p.kind === 'retro' ? h('div', { class: 'grid3' },
         field(tr('Lățime totală (mm)'), numberInput(Math.round((p.size || 0.475) * 1000), (v) => { p.size = v / 1000; }, { min: 200, max: 1500, step: 5 }), tr('Măsurată între colțurile hexagonului'))) : null,
       modelSection(p, render),
@@ -458,7 +462,12 @@ export async function profileEditor(app, source) {
         h('button', { class: 'icon', title: tr('Mută sus'), onclick: () => { if (i > 0) { [p.channels[i - 1], p.channels[i]] = [p.channels[i], p.channels[i - 1]]; render(); } } }, '↑'),
         h('button', { class: 'icon', title: tr('Mută jos'), onclick: () => { if (i < p.channels.length - 1) { [p.channels[i + 1], p.channels[i]] = [p.channels[i], p.channels[i + 1]]; render(); } } }, '↓'),
         h('button', { class: 'icon', title: tr('Șterge'), onclick: () => { p.channels.splice(i, 1); render(); } }, '✕'));
-      table.append(h('tr', {}, h('td', { class: 'muted' }, i + 1), h('td', {}, type, RANGE_TYPES.has(c.type) ? rangesEditor(c, () => {}) : null), h('td', {}, pixel), h('td', {}, label), h('td', {}, actions)));
+      // Zoom / speed channels that run the other way (0 = wide, 0 = slow).
+      const invert = c.type === 'zoom' || c.type === 'ptSpeed'
+        ? h('label', { class: 'inline small', title: c.type === 'zoom' ? tr('Bifează dacă la 0 raza e cea mai largă') : tr('Bifează dacă la 0 mișcarea e cea mai lentă') },
+          h('input', { type: 'checkbox', checked: !!c.invert, onchange: (e) => { if (e.target.checked) c.invert = true; else delete c.invert; } }), tr('Inversat'))
+        : null;
+      table.append(h('tr', {}, h('td', { class: 'muted' }, i + 1), h('td', {}, type, invert, RANGE_TYPES.has(c.type) ? rangesEditor(c, () => {}) : null), h('td', {}, pixel), h('td', {}, label), h('td', {}, actions)));
     });
     body.append(table);
 

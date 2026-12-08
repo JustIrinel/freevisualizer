@@ -10,6 +10,7 @@ import {
 } from './fixture-parts.js';
 import { applyModel } from './models3d.js';
 import { ProjectionTexture, projectionLayout } from './gobos.js';
+import { motorLimits, createAxis, stepAxis } from './motion.js';
 
 const _v1 = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
@@ -494,14 +495,18 @@ class MovingHeadModel extends BaseModel {
     this.label.position.y = 0.55;
     this.curPan = 0;
     this.curTilt = 0;
+    this.motor = motorLimits(profile);
+    this.panAxis = createAxis();
+    this.tiltAxis = createAxis();
   }
 
   update(s, g, dt) {
     this.lastState = s;
-    // Fixtures do not move instantly: follow DMX with a fast motor-like easing.
-    const k = 1 - Math.exp(-dt * 14);
-    this.curPan += (s.pan - this.curPan) * k;
-    this.curTilt += (s.tilt - this.curTilt) * k;
+    // Fixtures do not move instantly: motors accelerate, run at their top speed
+    // (slower with the P/T speed channel) and brake (motion.js).
+    const step = Math.min(0.5, dt || 0);
+    this.curPan = stepAxis(this.panAxis, s.pan, this.motor.pan, step, s.ptSpeed ?? 1);
+    this.curTilt = stepAxis(this.tiltAxis, s.tilt, this.motor.tilt, step, s.ptSpeed ?? 1);
     this.yoke.rotation.y = THREE.MathUtils.degToRad(this.curPan);
     this.head.rotation.x = THREE.MathUtils.degToRad(this.curTilt);
     setLens(this.lensMat, s.color, s.intensity, 6);

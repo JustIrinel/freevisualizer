@@ -388,7 +388,13 @@ export function gdtfToProfile(ft, modeIndex = 0, opts = {}) {
   let beamAngle = beamAngles(ft) || ({ moving: [15, 15], bar: [25, 25], retro: [40, 40], strobe: [110, 110] }[kind] || [25, 25]);
   if (zoomRange && channels.some((c) => c.type === 'zoom')) {
     const zf = channelFunctions(descendants(mode, 'DMXChannel').find((c) => mainAttribute(c) === 'Zoom'))[0];
-    if (zf) beamAngle = [Number(zf.attrs.PhysicalFrom) || beamAngle[0], Number(zf.attrs.PhysicalTo) || beamAngle[1]].sort((a, b) => a - b);
+    if (zf) {
+      const from = Number(zf.attrs.PhysicalFrom) || beamAngle[0];
+      const to = Number(zf.attrs.PhysicalTo) || beamAngle[1];
+      beamAngle = [from, to].sort((a, b) => a - b);
+      // DMX 0 = widest: the zoom channel runs backwards.
+      if (from > to) for (const c of channels) if (c.type === 'zoom') c.invert = true;
+    }
   }
   let style;
   if (kind === 'moving') {

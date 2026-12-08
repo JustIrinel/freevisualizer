@@ -18,4 +18,13 @@ export default {
   'Viteză lumină auxiliară': 'Auxiliary light speed',
   'Culoare fundal': 'Background colour',
   'Lumină fundal': 'Background light',
+  'Bifează dacă la 0 raza e cea mai largă': 'Tick if 0 is the widest beam',
+  'Bifează dacă la 0 mișcarea e cea mai lentă': 'Tick if 0 is the slowest movement',
+  'Inversat': 'Inverted',
+  'Timp pan complet (s)': 'Full pan time (s)',
+  'Timp tilt complet (s)': 'Full tilt time (s)',
+  'Cât îi ia aparatului să facă tot pan-ul la viteză maximă (0 = valoare tipică)': 'How long the fixture takes for the whole pan range at full speed (0 = typical value)',
+  'Cât îi ia aparatului să facă tot tilt-ul la viteză maximă (0 = valoare tipică)': 'How long the fixture takes for the whole tilt range at full speed (0 = typical value)',
+  'Lux la 2 m': 'Lux at 2 m',
+  'Din fișa tehnică, la zoom minim (0 = necunoscut)': 'From the spec sheet, at the narrowest zoom (0 = unknown)',
 };
