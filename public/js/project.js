@@ -7,6 +7,7 @@ import { tripodMount, barSlots } from './prop-layout.js';
 import { aimRotation } from './aim.js';
 import { normalizePhotoMatch } from './photo-match.js';
 import { normalizeScan, scanRoomSize } from './real-room.js';
+import { normalizeRoomFeatures } from './room-features.js';
 import { normalizePanorama } from './pano-math.js';
 
 export const PROJECT_VERSION = 1;
@@ -161,6 +162,9 @@ export function normalizeProject(raw) {
     p.room.style = banquet ? 'banquet' : 'dark';
     if (banquet) p.room.wallColor = '#d8cdbd';
   }
+  // Room details (room-features.js): only valid overrides are kept.
+  const features = normalizeRoomFeatures(p.room.features);
+  if (features) p.room.features = features; else delete p.room.features;
   // Scanned venue (real-room.js): only kept when the stored model is named correctly.
   const scan = normalizeScan(p.room.scan);
   if (scan) p.room.scan = scan; else delete p.room.scan;

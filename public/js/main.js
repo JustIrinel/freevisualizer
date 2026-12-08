@@ -743,7 +743,9 @@ class App {
   updateRoom(patch) {
     this.checkpoint();
     Object.assign(this.project.room, patch);
+    if (this.project.room.features === undefined) delete this.project.room.features;
     this.vis.buildRoom(this.project.room);
+    ui.renderRoomForm(this);
     this.saveSoon();
   }
 

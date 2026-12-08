@@ -13,6 +13,7 @@ import { exactGroup, groupMembers } from './groups.js';
 import { describeBeam } from './aim-tools.js';
 import { nightShowPatch } from './night-show.js';
 import { scanRoomDialog } from './scan-dialog.js';
+import { resolveRoomFeatures, mergeRoomFeatures } from './room-features.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -325,7 +326,7 @@ export function renderProfileList(app) {
   }
 }
 
-function renderRoomForm(app) {
+export function renderRoomForm(app) {
   const r = app.project.room;
   const form = $('roomForm');
   form.innerHTML = '';
@@ -353,6 +354,42 @@ function renderRoomForm(app) {
     h('label', { class: 'inline' }, checkbox(r.walls !== false, (v) => app.updateRoom({ walls: v })), tr('Pereți')),
     h('label', { class: 'inline' }, checkbox(r.grid !== false, (v) => app.updateRoom({ grid: v })), tr('Grilă pe podea')),
   );
+  if ((r.style === 'banquet' || r.style === 'plain') && r.walls !== false) form.append(roomDetails(app));
+}
+
+let detailsOpen = false;
+/** Hall details (room-features.js): chandeliers, ceiling, windows, drape, uplighting. */
+function roomDetails(app) {
+  const f = resolveRoomFeatures(app.project.room);
+  const set = (patch) => app.updateRoom({ features: mergeRoomFeatures(app.project.room.features, patch) || undefined });
+  const select = (value, options, onChange) => {
+    const el = h('select', {}, options.map(([k, label]) => h('option', { value: k, selected: k === value }, label)));
+    el.addEventListener('change', () => onChange(el.value));
+    return el;
+  };
+  const winKey = f.windows.walls.includes('back') ? 'all' : f.windows.walls.length ? 'sides' : 'none';
+  const body = h('div', { class: 'form' },
+    h('div', { class: 'grid2' },
+      field(tr('Candelabre'), numberInput(f.chandeliers.count, (v) => set({ chandeliers: { count: v } }), { min: 0, max: 24, step: 1, integer: true })),
+      field(tr('Rânduri'), numberInput(f.chandeliers.rows, (v) => set({ chandeliers: { rows: v } }), { min: 1, max: 4, step: 1, integer: true }))),
+    field(tr('Tip candelabru'), select(f.chandeliers.style, [['crystal', tr('Cristal clasic')], ['modern', tr('Modern (inel LED)')]], (v) => set({ chandeliers: { style: v } }))),
+    field(tr('Tavan'), select(f.ceiling.type, [['flat', tr('Drept')], ['coffered', tr('Casetat')], ['beams', tr('Grinzi de lemn')], ['tent', tr('Drapat (cort / baldachin)')]], (v) => set({ ceiling: { type: v } }))),
+    field(tr('Ferestre'), select(winKey, [['none', tr('Fără')], ['sides', tr('Pe laterale')], ['all', tr('Laterale și spate')]], (v) => set({ windows: { walls: v === 'none' ? [] : v === 'sides' ? ['left', 'right'] : ['left', 'right', 'back'] } }))),
+    h('div', { class: 'grid2' },
+      field(tr('Tavan (culoare)'), colorInput(f.ceiling.color, (v) => set({ ceiling: { color: v } }))),
+      field(tr('Draperii ferestre'), colorInput(f.windows.curtainColor, (v) => set({ windows: { curtainColor: v } })))),
+    h('label', { class: 'inline' }, checkbox(f.drape.on, (v) => set({ drape: { on: v } })), tr('Voal în spatele DJ-ului')),
+    h('label', { class: 'inline' }, checkbox(f.wainscot, (v) => set({ wainscot: v })), tr('Lambriu pe pereți')),
+    h('label', { class: 'inline' }, checkbox(f.coves.on, (v) => set({ coves: { on: v } })), tr('Lumină ambientală pe tavan')),
+    h('div', { class: 'row' },
+      h('label', { class: 'inline grow' }, checkbox(f.uplight.on, (v) => set({ uplight: { on: v } })), tr('Uplight colorat pe pereți')),
+      colorInput(f.uplight.color, (v) => set({ uplight: { color: v, on: true } }))),
+  );
+  if (app.project.room.features) body.append(h('button', { onclick: () => app.updateRoom({ features: undefined }) }, tr('Revino la detaliile tipului de sală')));
+  const box = h('details', { class: 'room-details' }, h('summary', {}, tr('Detalii sală')), body);
+  box.open = detailsOpen;
+  box.addEventListener('toggle', () => { detailsOpen = box.open; });
+  return box;
 }
 
 /** Podea: lucioasă / satinată / mată (reflections at quality Înaltă / Clip). */

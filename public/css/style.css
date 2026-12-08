@@ -289,3 +289,6 @@ body.recording .show-panel, body.ui-hidden .show-panel { display: none; }
 .photo-bar button:hover { background: #24242f; }
 .photo-bar button.active { background: #2a2245; }
 body.recording .photo-bar, body.ui-hidden .photo-bar { display: none; }
+.room-details { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 8px; }
+.room-details > summary { cursor: pointer; font-weight: 600; margin-bottom: 6px; }
+.room-details .row input[type=color] { flex: 0 0 44px; width: 44px; max-width: 44px; height: 30px; padding: 2px; }

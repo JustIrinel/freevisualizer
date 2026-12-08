@@ -10,6 +10,7 @@ import { aimRotation } from './aim.js';
 import { tripodParams, tripodMount, caseMount, spreadOver, totemParams, totemMount } from './prop-layout.js';
 import { tr, tp } from './i18n.js';
 import { APP_TOOLS, APP_TOOL_LABELS, settingsView } from './assistant-app-tools.js';
+import { resolveRoomFeatures, mergeRoomFeatures } from './room-features.js';
 
 const MAX_STEPS = 30; // client tool rounds per message
 const MAX_RESUMES = 5; // pause_turn continuations of a long web search, per message
@@ -122,6 +123,7 @@ function getScene(app) {
       style: p.room.style || 'dark', width: p.room.width, depth: p.room.depth, height: p.room.height,
       floor_finish: p.room.floorFinish || 'satin', floor_color: p.room.floorColor, wall_color: p.room.wallColor,
       walls: p.room.walls !== false, back_wall_z: -p.room.depth / 2,
+      ...(p.room.style !== 'dark' ? { features: resolveRoomFeatures(p.room) } : {}),
       source: p.room.source === 'scan' ? 'scan' : 'virtual',
       ...(p.room.scan ? {
         scan: {
@@ -166,7 +168,7 @@ function setRoom(app, input) {
     if (input.source !== (app.project.room.source === 'scan' ? 'scan' : 'virtual')) app.setRoomScan(null, input.source);
   }
   const scanned = app.project.room.source === 'scan';
-  if (scanned && ['style', 'width', 'depth', 'height', 'floor_color', 'wall_color'].some((k) => input[k] != null)) {
+  if (scanned && ['style', 'width', 'depth', 'height', 'floor_color', 'wall_color', 'features'].some((k) => input[k] != null)) {
     throw new Error('The room is the scanned venue: its size and look come from the scan. Set source "virtual" first to draw a room instead.');
   }
   if (input.source != null && Object.keys(input).length === 1) return { room: getScene(app).room };
@@ -184,7 +186,11 @@ function setRoom(app, input) {
   }
   if (input.floor_color != null && HEX.test(input.floor_color)) patch.floorColor = input.floor_color;
   if (input.wall_color != null && HEX.test(input.wall_color)) patch.wallColor = input.wall_color;
-  if (!Object.keys(patch).length) throw new Error('Nothing to change: give source, style, width, depth, height, floor_finish, floor_color or wall_color.');
+  if (input.features != null) {
+    if (typeof input.features !== 'object') throw new Error('features must be an object');
+    patch.features = mergeRoomFeatures(app.project.room.features, input.features) || undefined;
+  }
+  if (!Object.keys(patch).length) throw new Error('Nothing to change: give source, style, width, depth, height, floor_finish, floor_color, wall_color or features.');
   app.updateRoom(patch);
   return { room: getScene(app).room };
 }

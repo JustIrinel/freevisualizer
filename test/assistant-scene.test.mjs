@@ -70,6 +70,24 @@ test('set_room: only valid fields change, sizes are clamped', async () => {
   await assert.rejects(runTool(app, 'set_room', {}));
 });
 
+test('set_room: hall details merge, get_scene shows them, the club has none', async () => {
+  const app = fakeApp(); // wedding project: banquet hall
+  const scene = await runTool(app, 'get_scene', {});
+  assert.equal(scene.room.features.chandeliers.count, 4);
+  await runTool(app, 'set_room', { features: { chandeliers: { count: 8, style: 'modern' }, ceiling: { type: 'tent' } } });
+  await runTool(app, 'set_room', { features: { uplight: { on: true, color: '#AA22FF' }, chandeliers: { rows: 4 } } });
+  assert.deepEqual(app.project.room.features, {
+    chandeliers: { count: 8, style: 'modern', rows: 4 }, ceiling: { type: 'tent' }, uplight: { on: true, color: '#aa22ff' },
+  });
+  const after = await runTool(app, 'get_scene', {});
+  assert.equal(after.room.features.chandeliers.rows, 4);
+  assert.equal(after.room.features.drape.on, true);
+  await runTool(app, 'set_room', { style: 'dark' });
+  assert.equal((await runTool(app, 'get_scene', {})).room.features, undefined);
+  const schema = server.TOOLS.find((t) => t.name === 'set_room').input_schema.properties.features;
+  assert.deepEqual(schema.properties.ceiling.properties.type.enum, ['flat', 'coffered', 'beams', 'tent']);
+});
+
 test('add_props: new types with clamped params, defaults kept, unknown types refused', async () => {
   const app = fakeApp();
   const before = app.project.props.length;
