@@ -9,9 +9,11 @@ import { oflToProfile, listModes } from './ofl-import.js';
 import { aimRotation } from './aim.js';
 import { tripodParams, tripodMount, caseMount, spreadOver, totemParams, totemMount } from './prop-layout.js';
 import { tr, tp } from './i18n.js';
+import { APP_TOOLS, APP_TOOL_LABELS, settingsView } from './assistant-app-tools.js';
 
-const MAX_STEPS = 20;
-const MAX_PHOTOS = 3;
+const MAX_STEPS = 30; // client tool rounds per message
+const MAX_RESUMES = 5; // pause_turn continuations of a long web search, per message
+const MAX_PHOTOS = 10;
 const PHOTO_EDGE = 1568; // longest side sent to Claude (bigger photos are scaled down by the API anyway)
 
 /** Photo file → downscaled JPEG for an Anthropic image block ({ media_type, data, url }). */
@@ -30,6 +32,34 @@ export async function shrinkPhoto(file) {
   return { media_type: 'image/jpeg', data: url.slice(url.indexOf(',') + 1), url };
 }
 const r2 = (v) => Math.round(v * 100) / 100;
+
+const MAX_WEB_IMAGES = 8; // pictures from the web per reply
+
+/** True when `url` appears in the conversation outside the assistant's own tool calls (search results, fetched pages, the user's text). */
+export function urlInConversation(messages, url) {
+  if (!url) return false;
+  const seen = (v) => (typeof v === 'string' ? v.includes(url) : Array.isArray(v) ? v.some(seen) : v && typeof v === 'object' ? Object.entries(v).some(([k, x]) => k !== 'data' && seen(x)) : false);
+  return messages.some((m) => (typeof m.content === 'string' ? m.content.includes(url)
+    : Array.isArray(m.content) && m.content.some((b) => b && b.type !== 'tool_use' && b.type !== 'server_tool_use' && seen(b))));
+}
+
+/** view_web_image: download a web picture through the server's guarded proxy, as an image tool result. */
+async function viewWebImage(messages, input) {
+  const url = String(input.url || '').trim();
+  if (!/^https?:\/\//i.test(url)) throw new Error('Give a full http(s) image URL.');
+  if (!urlInConversation(messages, url)) throw new Error('This URL did not appear in the conversation. Use image links from search results or fetched pages.');
+  const res = await fetch(`/api/assistant/image?url=${encodeURIComponent(url)}`);
+  if (!res.ok) {
+    let msg = `HTTP ${res.status}`;
+    try { msg = (await res.json()).error || msg; } catch (_) { /* not JSON */ }
+    throw new Error(`Could not load the picture: ${msg}`);
+  }
+  const ph = await shrinkPhoto(await res.blob());
+  return [
+    { type: 'image', source: { type: 'base64', media_type: ph.media_type, data: ph.data } },
+    { type: 'text', text: `Picture from ${url}` },
+  ];
+}
 
 // ------------------------------------------------------------------ tools
 function matches(text, query) {
@@ -85,7 +115,9 @@ function getScene(app) {
     profile_id: pr.id, name: `${pr.manufacturer ? `${pr.manufacturer} ` : ''}${pr.name}`, kind: pr.kind, channels: pr.channels.length,
     in_use: p.fixtures.filter((f) => f.profileId === pr.id).length,
   }));
+  const members = (gid) => [...p.fixtures, ...p.props].filter((it) => it.groupId === gid).map((it) => it.id);
   return {
+    project: p.name,
     room: {
       style: p.room.style || 'dark', width: p.room.width, depth: p.room.depth, height: p.room.height,
       floor_finish: p.room.floorFinish || 'satin', floor_color: p.room.floorColor, wall_color: p.room.wallColor,
@@ -97,6 +129,11 @@ function getScene(app) {
     })),
     fixtures: rig.fixtures,
     profiles,
+    groups: (p.groups || []).map((g) => ({ id: g.id, name: g.name, members: members(g.id) })),
+    views: (p.views || []).map((v) => v.name),
+    settings: settingsView(app),
+    demo: { on: !!app.dmx?.useDemo, bpm: app.demoBpm ?? null },
+    selected: app.selectedIds || [],
   };
 }
 
@@ -407,7 +444,9 @@ export async function runTool(app, name, input) {
     case 'add_fixtures': return addFixtures(app, input);
     case 'move_fixtures': return moveFixtures(app, input);
     case 'remove_fixtures': return removeFixtures(app, input);
-    default: throw new Error(tr('Instrument necunoscut: {name}', { name }));
+    default:
+      if (Object.hasOwn(APP_TOOLS, name)) return APP_TOOLS[name](app, input);
+      throw new Error(tr('Instrument necunoscut: {name}', { name }));
   }
 }
 
@@ -422,7 +461,17 @@ const TOOL_LABEL = {
   add_fixtures: (i) => tp(i.quantity || 1, '➕ Adaug o fixtură', '➕ Adaug {n} fixturi'),
   move_fixtures: (i) => tp((i.fixture_ids || []).length, '↔ Mut / rotesc o fixtură', '↔ Mut / rotesc {n} fixturi'),
   remove_fixtures: (i) => tp((i.fixture_ids || []).length, '🗑 Șterg o fixtură', '🗑 Șterg {n} fixturi'),
+  view_web_image: (i) => tr('🖼 Mă uit la o poză de pe {host}', { host: (() => { try { return new URL(i.url).hostname; } catch (_) { return 'web'; } })() }),
+  ...APP_TOOL_LABELS,
 };
+
+/** What a server tool (web search / fetch, run by Anthropic) is doing, for the log. */
+function serverToolLabel(b) {
+  const i = b.input || {};
+  if (b.name === 'web_search') return tr('🌐 Caut pe internet: „{q}”', { q: i.query || '' });
+  if (b.name === 'web_fetch') return tr('🌐 Citesc {url}', { url: i.url || '' });
+  return null;
+}
 
 // ------------------------------------------------------------------ panel
 // The assistant is optional (it needs a paid Anthropic key): the ✨ button shows
@@ -522,11 +571,14 @@ export class AssistantPanel {
     if (!this.log.children.length && this.status.configured) {
       this.bubble('assistant', tr('Salut! Spune-mi ce să adaug sau să mut. De exemplu: „Pune 4 BeamZ Panther 60 pe truss, de la adresa 200” sau „Adaugă 6 par-uri RGBW pe peretele din spate”.'));
       this.note(tr('📷 Poți trimite și o poză dintr-o sală: refac setup-ul (boxe, lumini, cabină, ring) cu aparatele tale.'));
+      if (this.status.webTools !== false) this.note(tr('🌐 Pot căuta și pe internet: fișe tehnice, sala în care cânți („reprodu sala X din București”).'));
+      this.note(tr('🗂 Pot face și ce faci tu din meniu: proiect nou, grupare, blocare, aliniere, setări, vederi.'));
     }
   }
 
   reset() {
     this.messages = [];
+    this.container = null;
     this.log.innerHTML = '';
     this.photos = [];
     this.renderPhotos();
@@ -587,6 +639,8 @@ export class AssistantPanel {
     this.bubble('user', text, photos);
     if (!text) text = tr('Recreează în proiect setup-ul din poză (sală, ring, cabină, boxe, lumini), cu aparatele mele.');
     const startLen = this.messages.length;
+    // Internet on/off is fixed for a whole conversation (changing the tools mid-way breaks it).
+    if (!startLen) this.web = this.status.webTools !== false;
     this.messages.push({
       role: 'user',
       content: photos.length
@@ -599,8 +653,13 @@ export class AssistantPanel {
     // Everything Claude changes in this message is one undo step.
     this.app.beginBatch();
     try {
-      for (let step = 0; step < MAX_STEPS; step++) {
-        const res = await fetch('/api/assistant', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ messages: this.messages }) });
+      let resumes = 0;
+      let webImages = 0;
+      for (let step = 0; step < MAX_STEPS;) {
+        const res = await fetch('/api/assistant', {
+          method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ messages: this.messages, web: this.web, ...(this.container ? { container: this.container } : {}) }),
+        });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
         if (data.stop_reason === 'refusal') {
@@ -608,9 +667,19 @@ export class AssistantPanel {
           this.note(tr('Claude a refuzat această cerere. Reformulează, te rog.'), 'as-error');
           break;
         }
+        // Web search / fetch run in a container on Anthropic's side: keep using the same one.
+        if (data.container) this.container = data.container;
         // Keep the assistant turn exactly as returned (thinking blocks included).
         this.messages.push({ role: 'assistant', content: data.content });
-        for (const b of data.content) if (b.type === 'text' && b.text.trim()) this.bubble('assistant', b.text.trim());
+        for (const b of data.content) {
+          if (b.type === 'text' && b.text.trim()) this.bubble('assistant', b.text.trim());
+          else if (b.type === 'server_tool_use') { const label = serverToolLabel(b); if (label) this.note(label, 'as-tool'); }
+        }
+        if (data.stop_reason === 'pause_turn') {
+          // A long web search paused on Anthropic's side: send the turn back unchanged to resume it.
+          if (++resumes > MAX_RESUMES) { this.note(tr('Căutarea pe internet durează prea mult. Spune-mi dacă să continui.'), 'as-error'); break; }
+          continue;
+        }
         const calls = data.content.filter((b) => b.type === 'tool_use');
         if (data.stop_reason === 'max_tokens') this.note(tr('Răspunsul a fost tăiat (prea lung).'), 'as-error');
         if (!calls.length) break;
@@ -619,6 +688,11 @@ export class AssistantPanel {
           const label = (TOOL_LABEL[call.name] || ((x) => x))(call.input || {});
           const line = this.note(label, 'as-tool');
           try {
+            if (call.name === 'view_web_image') {
+              if (++webImages > MAX_WEB_IMAGES) throw new Error(`At most ${MAX_WEB_IMAGES} web pictures per reply.`);
+              results.push({ type: 'tool_result', tool_use_id: call.id, content: await viewWebImage(this.messages, call.input || {}) });
+              continue;
+            }
             const out = await runTool(this.app, call.name, call.input || {});
             results.push({ type: 'tool_result', tool_use_id: call.id, content: JSON.stringify(out) });
           } catch (err) {
@@ -629,7 +703,8 @@ export class AssistantPanel {
         }
         // All results of this turn go back in one message.
         this.messages.push({ role: 'user', content: results });
-        if (step === MAX_STEPS - 1) this.note(tr('M-am oprit după prea mulți pași. Spune-mi dacă să continui.'), 'as-error');
+        step++;
+        if (step === MAX_STEPS) this.note(tr('M-am oprit după prea mulți pași. Spune-mi dacă să continui.'), 'as-error');
       }
     } catch (err) {
       // Drop this exchange so the history stays valid for the next message.

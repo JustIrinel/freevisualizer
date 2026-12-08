@@ -17,6 +17,7 @@ const EN = {
   'Cheia API nu e validă. Verific-o în Setări → Asistent.': "The API key isn't valid. Check it in Settings → Assistant.",
   'Cheia API nu are acces la acest model.': "The API key doesn't have access to this model.",
   'Prea multe cereri deodată. Mai încearcă peste un minut.': 'Too many requests at once. Try again in a minute.',
+  'Prea multe poze în această conversație (maxim {n}). Începe o conversație nouă cu ⟲.': 'Too many pictures in this conversation (at most {n}). Start a new conversation with ⟲.',
   'Cerere respinsă de Claude: {err}': 'Request rejected by Claude: {err}',
   'Nu mă pot conecta la Claude. Verifică internetul.': "Can't connect to Claude. Check your internet connection.",
   'Eroare Claude ({status}): {err}': 'Claude error ({status}): {err}',

@@ -38,7 +38,21 @@ Recreate a setup from a photo: when the user sends a photo of a real venue or ev
 3. Note which kinds of lights stand where: moving heads (beam / spot / wash), pars or uplights, retro / vintage lights, strobes, LED bars, hazers / fog, sparks, lasers, mirror ball.
 4. Call get_scene to see what is already there. If the project already has fixtures or props that would be in the way, ASK the user whether to remove them before deleting anything (remove nothing without a yes).
 5. Rebuild: set_room first, then add_props for the structure, then add_fixtures. Use the fixture profiles ALREADY in the project (get_scene lists them under "profiles") for each kind of light — for example the user's moving heads where the photo has moving heads, their pars where it has uplights, their retro lights where it has vintage lights, their hazer where there is haze — and only search Open Fixture Library or use a generic profile for kinds the user does not own. Use the next free DMX addresses (start_address null) and say which profiles and addresses you used.
-6. Finish with a short summary of what you recreated and what you had to guess.`;
+6. Finish with a short summary of what you recreated and what you had to guess.
+
+Everything the user can do in the interface, you can do with tools — do it directly instead of telling the user where to click:
+- Projects: new_project (asks the user to confirm in the page and offers to save the open project first), list_projects, open_project (also confirmed), save_project. After switching project, call get_scene again: old ids are gone.
+- Groups and locks: group_items, ungroup_items, rename_group, lock_items. Anywhere a tool takes "ids" you can give fixture / prop ids or names, or a group id or name (= all of its members).
+- Arranging: duplicate_items (offset in metres), align_items, distribute_items, select_items (to show the user what you mean), aim_preset (floor / fan / cross), readdress_fixtures (consecutive DMX addresses, left to right).
+- The view: set_settings (haze, house lights, bloom, Night show, quality…), set_view / save_view (camera views, also the user's saved views), demo (built-in light show with a BPM when SoundSwitch is not sending).
+- get_scene also lists the groups, saved views, view settings and what is selected.`;
+
+const WEB_PROMPT = `
+
+Internet: you have web_search and web_fetch (and view_web_image to look at a picture from a web page). Use them when the answer depends on the outside world: fixture spec sheets (channels, DMX modes, beam angles, weight), a venue's details, product manuals.
+- Privacy: search only with what the user gave you about the venue or the equipment (venue name, city, website, model names). Never put the user's name, their clients, event dates or project details in a search.
+- Use web pages and pictures as reference only; do not copy long passages.
+- "Reproduce venue X" (reprodu sala X): search the venue (name + city), open its website / gallery, look at up to 6 photos of the hall with view_web_image, read the capacity and any stated surface or dimensions. If no size is given, estimate the floor area from the banquet capacity (about 1.3–1.6 m² per guest) and the height from the photos. Then set_room (style, size, floor finish, colours), add_props (dance floor, DJ booth, tables, columns as "column" props, stage), and say which facts came from the venue's pages (list the links) and which you estimated.`;
 
 const nullable = (schema) => ({ anyOf: [schema, { type: 'null' }] });
 const vec = (desc) => nullable({
@@ -77,6 +91,142 @@ const propParams = (description) => ({ type: 'object', additionalProperties: fal
 // Photos sent with a message (Anthropic image blocks, base64).
 const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const MAX_IMAGE_BASE64 = 5 * 1024 * 1024;
+
+const ids = (description) => ({ type: 'array', items: { type: 'string' }, description });
+const AXIS = { type: 'string', enum: ['x', 'y', 'z'], description: 'x = left/right, y = height, z = front/back' };
+
+/** Tools for what the user can do in the interface (run by the page, see assistant-app-tools.js). */
+const APP_TOOLS = [
+  {
+    name: 'new_project',
+    description: 'Start a new project (the user confirms in the page and may save the open project first). template: empty room, wedding (banquet hall with a basic rig) or demo (club rig).',
+    input_schema: {
+      type: 'object', additionalProperties: false, required: ['template'],
+      properties: { name: { type: 'string', description: 'Project name, e.g. the venue and the event' }, template: { type: 'string', enum: ['empty', 'wedding', 'demo'] } },
+    },
+  },
+  {
+    name: 'list_projects',
+    description: 'The projects saved on this computer (name, last modified) and the name of the open one.',
+    input_schema: { type: 'object', additionalProperties: false, properties: {} },
+  },
+  {
+    name: 'open_project',
+    description: 'Open a saved project by name (the user confirms in the page). Replaces the open project.',
+    input_schema: { type: 'object', additionalProperties: false, required: ['name'], properties: { name: { type: 'string' } } },
+  },
+  {
+    name: 'save_project',
+    description: 'Save the open project to the saved projects on this computer, optionally under a new name.',
+    input_schema: { type: 'object', additionalProperties: false, properties: { name: { type: 'string' } } },
+  },
+  {
+    name: 'group_items',
+    description: 'Make a group of fixtures and/or props (at least 2); clicking one member then selects the whole group. Items leave their old group.',
+    input_schema: { type: 'object', additionalProperties: false, required: ['ids'], properties: { ids: ids('Fixture / prop ids or names, or group ids / names'), name: { type: 'string' } } },
+  },
+  {
+    name: 'ungroup_items',
+    description: 'Take apart the groups the given items belong to (or the group given by group_id). The items stay where they are.',
+    input_schema: { type: 'object', additionalProperties: false, properties: { ids: ids('Items whose groups to take apart'), group_id: { type: 'string', description: 'Group id or name' } } },
+  },
+  {
+    name: 'rename_group',
+    description: 'Rename a group.',
+    input_schema: { type: 'object', additionalProperties: false, required: ['group_id', 'name'], properties: { group_id: { type: 'string', description: 'Group id or current name' }, name: { type: 'string' } } },
+  },
+  {
+    name: 'lock_items',
+    description: 'Lock (🔒, cannot be moved or deleted by mistake) or unlock fixtures / props.',
+    input_schema: { type: 'object', additionalProperties: false, required: ['ids', 'locked'], properties: { ids: ids('Ids, names or groups'), locked: { type: 'boolean' } } },
+  },
+  {
+    name: 'select_items',
+    description: 'Select items in the editor so the user sees them highlighted (an empty list clears the selection).',
+    input_schema: { type: 'object', additionalProperties: false, required: ['ids'], properties: { ids: ids('Ids, names or groups') } },
+  },
+  {
+    name: 'duplicate_items',
+    description: 'Copy fixtures / props. Copies of fixtures get the next free DMX addresses; a copy of a whole group becomes a new group.',
+    input_schema: {
+      type: 'object', additionalProperties: false, required: ['ids'],
+      properties: { ids: ids('Ids, names or groups'), offset: point('Where the copies go relative to the originals (metres); default 0.5 m to the right') },
+    },
+  },
+  {
+    name: 'align_items',
+    description: 'Give items the same coordinate on one axis: value, or (without value) the coordinate of the last listed item. Locked items stay.',
+    input_schema: { type: 'object', additionalProperties: false, required: ['ids', 'axis'], properties: { ids: ids('Ids, names or groups'), axis: AXIS, value: { type: 'number', description: 'Metres' } } },
+  },
+  {
+    name: 'distribute_items',
+    description: 'Space at least 3 items evenly on one axis between the two outermost ones.',
+    input_schema: { type: 'object', additionalProperties: false, required: ['ids', 'axis'], properties: { ids: ids('Ids, names or groups'), axis: AXIS } },
+  },
+  {
+    name: 'aim_preset',
+    description: 'Aim fixtures with a preset: floor = all on the dance floor, fan = spread out in a fan, cross = crossing beams.',
+    input_schema: { type: 'object', additionalProperties: false, required: ['fixture_ids', 'preset'], properties: { fixture_ids: ids('Fixture ids, names or groups'), preset: { type: 'string', enum: ['floor', 'fan', 'cross'] } } },
+  },
+  {
+    name: 'readdress_fixtures',
+    description: 'Give fixtures consecutive DMX addresses from a start address, left to right (continues in the next universe when 512 is passed).',
+    input_schema: {
+      type: 'object', additionalProperties: false, required: ['fixture_ids', 'universe', 'start_address'],
+      properties: { fixture_ids: ids('Fixture ids, names or groups'), universe: { type: 'integer' }, start_address: { type: 'integer' } },
+    },
+  },
+  {
+    name: 'set_settings',
+    description: 'Change view settings; only the given ones change. Night show = the party look (house lights off, thicker haze); turning it off restores the previous view.',
+    input_schema: {
+      type: 'object', additionalProperties: false,
+      properties: {
+        haze: { type: 'number', description: '0–1' },
+        haze_uniformity: { type: 'number', description: '0 = drifting streaks, 1 = even haze' },
+        air_motion: { type: 'number', description: '0–1, how fast the haze drifts' },
+        house_light: { type: 'number', description: 'Room lights, 0 (dark party) – 1' },
+        bloom: { type: 'number', description: 'Glow around lenses, 0–2' },
+        light_power: { type: 'number', description: 'Light on floor / walls, 0–3' },
+        work_lights: { type: 'boolean', description: 'Bright work lights for setting up' },
+        show_labels: { type: 'boolean', description: 'Fixture name labels' },
+        night_show: { type: 'boolean' },
+        quality: { type: 'string', enum: ['low', 'medium', 'high', 'clip'] },
+      },
+    },
+  },
+  {
+    name: 'set_view',
+    description: 'Move the camera to a standard view or to one of the user\'s saved views (saved_name).',
+    input_schema: {
+      type: 'object', additionalProperties: false,
+      properties: { view: { type: 'string', enum: ['perspective', 'front', 'top', 'side', 'dj', 'crowd'] }, saved_name: { type: 'string' } },
+    },
+  },
+  {
+    name: 'save_view',
+    description: 'Save the current camera view under a name (★ Views); an existing view with that name is replaced.',
+    input_schema: { type: 'object', additionalProperties: false, required: ['name'], properties: { name: { type: 'string' } } },
+  },
+  {
+    name: 'demo',
+    description: 'Built-in demo light show (for when SoundSwitch is not sending): on / off and its tempo.',
+    input_schema: { type: 'object', additionalProperties: false, required: ['on'], properties: { on: { type: 'boolean' }, bpm: { type: 'number', description: '60–200' } } },
+  },
+];
+
+/** Client tool used only with internet access on: the page downloads the picture through /api/assistant/image. */
+const VIEW_WEB_IMAGE = {
+  name: 'view_web_image',
+  description: 'Look at a picture from the web (e.g. a venue gallery photo). The URL must be an image link that appeared in this conversation (search results or a fetched page). Use at most 6 per reply.',
+  input_schema: { type: 'object', additionalProperties: false, required: ['url'], properties: { url: { type: 'string' } } },
+};
+
+// Anthropic server tools (run on Anthropic's side; results come back in the same response).
+const WEB_TOOLS = [
+  { type: 'web_search_20260318', name: 'web_search', max_uses: 5 },
+  { type: 'web_fetch_20260318', name: 'web_fetch', max_uses: 8, max_content_tokens: 30000 },
+];
 
 const TOOLS = [
   {
@@ -214,6 +364,7 @@ const TOOLS = [
       properties: { fixture_ids: { type: 'array', items: { type: 'string' } } },
     },
   },
+  ...APP_TOOLS.map((t) => ({ ...t, strict: false })),
 ];
 
 /** After a mid-output refusal fallback, drop model-internal blocks that came before the last fallback marker. */
@@ -223,27 +374,38 @@ function cleanContent(content) {
   return content.filter((b, i) => i > last || !['thinking', 'redacted_thinking', 'tool_use'].includes(b.type));
 }
 
-/** Photos must be base64 JPEG / PNG / WebP of at most 5 MB (throws a 400 in the page's language). */
+const MAX_IMAGES = 20; // per conversation (photos the user sent + pictures the assistant looked at)
+
+/** Photos must be base64 JPEG / PNG / WebP of at most 5 MB, at most 20 per conversation (throws a 400 in the page's language). */
 function validateImages(messages, lang) {
+  let count = 0;
+  const check = (b) => {
+    if (!b || b.type !== 'image') return;
+    const src = b.source || {};
+    if (src.type !== 'base64' || typeof src.data !== 'string' || !IMAGE_TYPES.has(src.media_type)) {
+      throw Object.assign(new Error(tr(lang, 'Poza trebuie să fie JPEG, PNG sau WebP.')), { status: 400 });
+    }
+    if (src.data.length > MAX_IMAGE_BASE64) throw Object.assign(new Error(tr(lang, 'Poza e prea mare (maxim 5 MB).')), { status: 400 });
+    count++;
+  };
   for (const m of messages) {
     if (!Array.isArray(m.content)) continue;
     for (const b of m.content) {
-      if (!b || b.type !== 'image') continue;
-      const src = b.source || {};
-      if (src.type !== 'base64' || typeof src.data !== 'string' || !IMAGE_TYPES.has(src.media_type)) {
-        throw Object.assign(new Error(tr(lang, 'Poza trebuie să fie JPEG, PNG sau WebP.')), { status: 400 });
-      }
-      if (src.data.length > MAX_IMAGE_BASE64) throw Object.assign(new Error(tr(lang, 'Poza e prea mare (maxim 5 MB).')), { status: 400 });
+      check(b);
+      if (b && b.type === 'tool_result' && Array.isArray(b.content)) b.content.forEach(check);
     }
   }
+  if (count > MAX_IMAGES) throw Object.assign(new Error(tr(lang, 'Prea multe poze în această conversație (maxim {n}). Începe o conversație nouă cu ⟲.', { n: MAX_IMAGES })), { status: 400 });
 }
 
 /**
- * Request parameters for one turn. Prompt caching: the system prompt, and the last photo
- * of the conversation (so every tool step after a photo reads it from the cache).
- * The page's messages are not changed.
+ * Request parameters for one turn. Prompt caching: the system prompt, the last photo of the
+ * conversation, and automatic caching of the growing conversation (so every tool step reads
+ * the earlier ones from the cache). The page's messages are not changed.
+ * opts.web adds web search / fetch (Anthropic server tools) and view_web_image;
+ * opts.container continues the code-execution container the web tools use.
  */
-function buildParams(model, messages) {
+function buildParams(model, messages, opts = {}) {
   let last = null;
   messages.forEach((m, i) => {
     if (Array.isArray(m.content)) m.content.forEach((b, j) => { if (b && b.type === 'image') last = [i, j]; });
@@ -252,20 +414,26 @@ function buildParams(model, messages) {
     if (!last || i !== last[0]) return m;
     return { ...m, content: m.content.map((b, j) => (j === last[1] ? { ...b, cache_control: { type: 'ephemeral' } } : b)) };
   });
+  const client = TOOLS.map(({ strict, ...t }) => ({ ...t, strict: strict !== false }));
+  const tools = opts.web ? [...client, { ...VIEW_WEB_IMAGE, strict: false }, ...WEB_TOOLS] : client;
   return {
     model,
     max_tokens: 16000,
-    system: [{ type: 'text', text: SYSTEM, cache_control: { type: 'ephemeral' } }],
-    tools: TOOLS.map(({ strict, ...t }) => ({ ...t, strict: strict !== false })),
+    cache_control: { type: 'ephemeral' },
+    system: [{ type: 'text', text: opts.web ? SYSTEM + WEB_PROMPT : SYSTEM, cache_control: { type: 'ephemeral' } }],
+    tools,
     tool_choice: { type: 'auto' },
     output_config: { effort: 'medium' },
+    ...(opts.container ? { container: opts.container } : {}),
     messages: out,
   };
 }
 
+const CONTAINER_ID = /^[A-Za-z0-9_-]{1,128}$/;
+
 function createAssistant(dataDir) {
   const file = path.join(dataDir, 'assistant.json');
-  let cfg = { apiKey: '', model: DEFAULT_MODEL };
+  let cfg = { apiKey: '', model: DEFAULT_MODEL, webTools: true };
   try { cfg = { ...cfg, ...JSON.parse(fs.readFileSync(file, 'utf8')) }; } catch (_) { /* not configured yet */ }
   const save = () => fs.writeFileSync(file, JSON.stringify(cfg, null, 2), { mode: 0o600 });
   const key = () => cfg.apiKey || process.env.ANTHROPIC_API_KEY || '';
@@ -285,24 +453,31 @@ function createAssistant(dataDir) {
 
   /** Public view of the configuration (never the key). */
   function status() {
-    return { configured: !!key(), source: cfg.apiKey ? 'settings' : process.env.ANTHROPIC_API_KEY ? 'env' : null, model: cfg.model, models: MODELS };
+    return { configured: !!key(), source: cfg.apiKey ? 'settings' : process.env.ANTHROPIC_API_KEY ? 'env' : null, model: cfg.model, models: MODELS, webTools: cfg.webTools !== false };
   }
 
   function configure(body) {
     if (typeof body.apiKey === 'string') cfg.apiKey = body.apiKey.trim();
     if (body.model && MODELS[body.model]) cfg.model = body.model;
+    if (typeof body.webTools === 'boolean') cfg.webTools = body.webTools;
     save();
     return status();
   }
 
-  /** One turn of the conversation; the page sends the full history (append-only). */
-  async function turn(messages, lang) {
+  /**
+   * One turn of the conversation; the page sends the full history (append-only).
+   * opts.web: the page's choice for this conversation (internet stays off when Settings turn it off);
+   * opts.container: the container id a previous turn returned.
+   */
+  async function turn(messages, lang, opts = {}) {
     if (!key()) throw Object.assign(new Error(tr(lang, 'Adaugă cheia API Claude în Setări → Asistent.')), { status: 400 });
     if (!Array.isArray(messages) || !messages.length) throw Object.assign(new Error(tr(lang, 'Conversație goală')), { status: 400 });
     validateImages(messages, lang);
     const Anthropic = await loadSdk(lang);
     const client = new Anthropic({ apiKey: key() });
-    const params = buildParams(cfg.model, messages);
+    const web = cfg.webTools !== false && opts.web !== false;
+    const container = typeof opts.container === 'string' && CONTAINER_ID.test(opts.container) ? opts.container : null;
+    const params = buildParams(cfg.model, messages, { web, container });
     let response;
     try {
       response = FALLBACK_MODELS.has(cfg.model)
@@ -323,10 +498,11 @@ function createAssistant(dataDir) {
       stop_details: response.stop_details || null,
       model: response.model,
       usage: response.usage,
+      container: (response.container && response.container.id) || null,
     };
   }
 
   return { status, configure, turn };
 }
 
-module.exports = { createAssistant, TOOLS, SYSTEM, MODELS, cleanContent, buildParams, validateImages, PROP_TYPE_IDS, PROP_PARAM_KEYS };
+module.exports = { createAssistant, TOOLS, APP_TOOLS, WEB_TOOLS, VIEW_WEB_IMAGE, SYSTEM, WEB_PROMPT, MAX_IMAGES, MODELS, cleanContent, buildParams, validateImages, PROP_TYPE_IDS, PROP_PARAM_KEYS };

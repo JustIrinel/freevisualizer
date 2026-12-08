@@ -12,5 +12,6 @@ import stage from './en-stage.js';
 import rig from './en-rig.js';
 import showtools from './en-showtools.js';
 import beams from './en-beams.js';
+import assistant3 from './en-assistant3.js';
 
-export default { ...data, ...app, ...dialogs, ...ui, ...gobo, ...props, ...groups, ...dj, ...assistant2, ...stage, ...rig, ...showtools, ...beams };
+export default { ...data, ...app, ...dialogs, ...ui, ...gobo, ...props, ...groups, ...dj, ...assistant2, ...stage, ...rig, ...showtools, ...beams, ...assistant3 };

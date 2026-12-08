@@ -11,6 +11,7 @@ const { ArtNetReceiver, ipv4Interfaces } = require('./artnet');
 const { SacnReceiver } = require('./sacn');
 const { OflService } = require('./ofl');
 const { createAssistant } = require('./assistant');
+const { fetchImage } = require('./web-image');
 const { tr, langOf } = require('./i18n');
 
 const PUBLIC = path.resolve(__dirname, '..', 'public');
@@ -239,9 +240,19 @@ function createApp(opts = {}) {
     if (p === '/api/assistant' && req.method === 'POST') {
       try {
         const body = JSON.parse(await readBody(req));
-        return sendJson(res, 200, await assistant.turn(body.messages, langOf(req)));
+        return sendJson(res, 200, await assistant.turn(body.messages, langOf(req), { container: body.container, web: body.web }));
       } catch (err) {
         return sendJson(res, err.status || 500, { error: err.message });
+      }
+    }
+    // A picture from a public web page, for the assistant's view_web_image tool (guarded in web-image.js).
+    if (p === '/api/assistant/image' && req.method === 'GET') {
+      try {
+        const img = await fetchImage(url.searchParams.get('url'));
+        res.writeHead(200, { 'content-type': img.type, 'content-length': img.data.length, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
+        return res.end(img.data);
+      } catch (err) {
+        return sendJson(res, err.status || 502, { error: err.message });
       }
     }
 

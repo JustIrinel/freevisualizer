@@ -798,6 +798,7 @@ async function assistantSettings() {
   const pref = assistantPreference();
   const show = h('input', { type: 'checkbox', checked: pref ? pref === 'on' : st.configured });
   show.addEventListener('change', () => setAssistantVisible(show.checked));
+  const web = h('input', { type: 'checkbox', checked: st.webTools !== false });
   const key = h('input', { type: 'password', placeholder: st.configured ? tr('•••••••• (cheie salvată)') : 'sk-ant-…', autocomplete: 'off' });
   key.addEventListener('keydown', (e) => e.stopPropagation());
   const model = h('select', {}, Object.entries(st.models || {}).map(([id, label]) => h('option', { value: id, selected: id === st.model }, label)));
@@ -810,9 +811,12 @@ async function assistantSettings() {
       key.value = '';
     }
   };
+  web.addEventListener('change', () => post({ webTools: web.checked }, web.checked ? tr('Internet pornit.') : tr('Internet oprit.')));
   return h('div', { class: 'form' },
     h('div', { class: 'muted small' }, tr('Opțional. Asistentul scrie pentru tine („pune 4 beam-uri pe truss”) folosind Claude de la Anthropic, cu cheia ta API, plătită după consum. Tot ce face se poate face și manual, gratuit.')),
     h('label', { class: 'inline' }, show, tr('Arată butonul ✨ Asistent în bara de sus')),
+    h('label', { class: 'inline', title: tr('Căutările se fac doar cu ce îi dai tu (numele sălii, orașul, modelul aparatului). Fiecare căutare costă puțin în plus la Anthropic.') }, web,
+      tr('Asistentul poate căuta pe internet (fișe tehnice, săli) – din următoarea conversație')),
     h('div', { class: 'grid2' }, field(tr('Cheie API'), key), field('Model', model)),
     h('div', { class: 'row' },
       h('button', { onclick: () => post({ ...(key.value ? { apiKey: key.value } : {}), model: model.value }, tr('Salvat.')) }, tr('Salvează')),
