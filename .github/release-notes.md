@@ -1,7 +1,41 @@
 Vizualizator 3D pentru **SoundSwitch** (Art-Net / sACN): adaugi fixturile din rigul tău și vezi show-ul live.
 *English below.*
 
-## Ce e nou în 1.10.0
+## Ce e nou în 1.11.0 – „Sala ta reală”
+
+Te vezi montat în sala în care cânți, cu luminile show-ului peste pereții, podeaua și tavanul ei. Așa le arăți mirilor și organizatorilor cum va arăta seara, înainte de eveniment.
+
+**🏠 Sala scanată (Scenă → Sală)**
+- Scanezi sala cu iPhone-ul sau iPad-ul Pro cu LiDAR (**Polycam** sau **Scaniverse → Export → GLB**) ori folosești arhiva **Matterport MatterPak** (.zip cu .obj, .mtl și .jpg) din contul tău.
+- Aplicația recunoaște singură unitatea (m, cm, mm…), care parte e „sus”, cum e rotită sala și unde e podeaua.
+- Butonul **🎧 Click pe peretele DJ-ului** întoarce sala ca DJ-ul să fie în spate, ca în proiect. Mai ai rotire cu 90°, oglindire, luminozitate și reglaj fin.
+- Spoturile, gobo-urile, fumul și umbrele cad peste sala reală. Slider-ul **Sală** și **🌙 Show de noapte** o luminează sau o sting, ca pe cea virtuală.
+- Scanările mari se încarcă direct pe disc, fără să blocheze aplicația (până la 500 MB).
+
+**🌐 Panoramă 360° (Scenă → Sală)**
+- Încarci o poză 360° sau alegi un cadru dintr-un video 360° (MP4). Fișierele .insv se exportă întâi din Insta360 Studio.
+- Dai click pe cele 4 colțuri ale podelei și aplicația află dimensiunile sălii și locul camerei. Un click pe muchia tavanului îi măsoară înălțimea. Liniile verzi arată cât de bine se potrivește.
+- **🌐 Vedere 360°**: stai exact unde a stat camera, te rotești trăgând cu mouse-ul, iar rotița face zoom. Luminile show-ului cad peste sala din poză; mesele și invitații 3D se pot ascunde, pentru că cei reali sunt deja în poză.
+- Cu o scanare a aceleiași săli, panorama se pune peste ea și rezultatul e și mai realist.
+
+**Detalii sală (Scenă → Sală → Detalii sală)**
+- Numărul de candelabre și rândurile lor, clasice cu cristale sau moderne, cu inel LED.
+- Tavan drept, casetat, cu grinzi de lemn sau **drapat** (cort / baldachin).
+- Ferestre pe laterale sau și în spate, culoarea draperiilor, voalul din spatele DJ-ului, lambriu, lumina ambientală de pe tavan.
+- **Uplight colorat** pe pereți, în culoarea evenimentului.
+- Fără modificări, sala arată exact ca până acum.
+
+**✨ Asistentul Claude face tot ce faci tu din interfață**
+- Proiect nou, deschide, salvează, grupează, blochează, duplică, aliniază, distribuie, țintește, re-adresează DMX, schimbă setările imaginii, vederile și demo-ul. Proiectul nou sau deschis îl confirmi tu în pagină.
+- **Caută pe internet**: fișe tehnice de aparate și informații despre sala în care cânți. Scrii „reprodu sala X din București” și asistentul caută sala, se uită la poze, estimează dimensiunile și o construiește cu tot cu candelabre, tavan, ferestre și decor. La final îți spune ce a găsit și ce a estimat. Se poate opri din **⚙ Setări → Asistent Claude**.
+- Vede sala scanată și panorama și te poate duce în **🌐 Vedere 360°** la cerere.
+
+**De știut:**
+- Sala scanată și panorama rămân pe calculatorul pe care le-ai încărcat. Exportul `.json` al proiectului nu le include, așa că pe alt calculator le reimporți din Scenă.
+- Folosește doar scanări și poze făcute de tine sau primite de la sală.
+- Pe un laptop mai slab, o scanare foarte mare merge mai bine cu **Calitate: Medie**.
+
+## Ce era nou în 1.10.0
 
 Show-ul arată ca la eveniment: raze, gobo, culori și mișcări după aparatele reale din rigul tău.
 
@@ -149,14 +183,14 @@ Pe un laptop mai slab, dacă imaginea merge greu, pune **Setări → Imagine →
 
 ## Instalare pe Mac
 
-1. Descarcă **`FreeVisualizer-1.10.0-mac.dmg`** de mai jos, deschide-l și trage FreeVisualizer în **Applications**.
+1. Descarcă **`FreeVisualizer-1.11.0-mac.dmg`** de mai jos, deschide-l și trage FreeVisualizer în **Applications**.
 2. La prima pornire apare „Apple could not verify FreeVisualizer…”, pentru că aplicația nu e semnată cu un cont Apple Developer. Apasă **Done**, apoi mergi la **Setări sistem → Confidențialitate și securitate**. Jos, la **Securitate**, apasă **Deschide oricum** și confirmă.
    Sau, în **Terminal**: `xattr -cr /Applications/FreeVisualizer.app`, apoi o deschizi normal.
 3. Când apare întrebarea despre **Rețea locală**, apasă **Permite**.
 
 ## Instalare pe Windows
 
-Descarcă **`FreeVisualizer-1.10.0-windows-setup.exe`** și rulează-l. Dacă apare SmartScreen, alege **Mai multe informații → Rulează oricum**.
+Descarcă **`FreeVisualizer-1.11.0-windows-setup.exe`** și rulează-l. Dacă apare SmartScreen, alege **Mai multe informații → Rulează oricum**.
 
 ## Conectare cu SoundSwitch
 
@@ -170,7 +204,23 @@ Descarcă **`FreeVisualizer-1.10.0-windows-setup.exe`** și rulează-l. Dacă ap
 
 A 3D visualizer for **SoundSwitch** (Art-Net / sACN): add the fixtures from your rig and watch the show live.
 
-### What's new in 1.10.0
+### What's new in 1.11.0 – “Your real venue”
+
+See your setup in the venue you're playing, with the show's lights on its real walls, floor and ceiling.
+
+- **🏠 Scanned venue** (Stage → Room):
+  - import an iPhone / iPad Pro LiDAR scan (**Polycam** or **Scaniverse → Export → GLB**) or a **Matterport MatterPak** (.zip with .obj, .mtl, .jpg) from your account;
+  - unit, up axis, rotation and floor are found automatically; **🎧 Click the DJ wall** turns the venue so the DJ is at the back;
+  - lights, gobos, haze and shadows fall on the real venue; the **Room** slider and **🌙 Night show** dim it like the virtual one.
+- **🌐 360° panorama** (Stage → Room):
+  - load a 360° photo or pick a frame from a 360° video (MP4);
+  - click the 4 floor corners and the venue size and camera spot are found; one click on the ceiling edge measures the height;
+  - **🌐 360° view**: stand where the camera stood, drag to look around, wheel to zoom, with the show's lights over the real room; works on top of a scan too.
+- **Hall details** (Stage → Room → Hall details): chandeliers (count, rows, crystal or modern LED ring), flat / coffered / wooden-beam / **draped tent** ceiling, windows on the sides or the back, curtain colour, drape, panelling, cove light and **coloured uplighting**. Untouched, the hall looks exactly as before.
+- **✨ The Claude assistant does everything you can do in the interface** (new / open / save project, group, lock, duplicate, align, distribute, aim, re-address, picture settings, views, demo) and can **search the web**: fixture sheets, and “reproduce venue X in Bucharest” builds the venue with its chandeliers, ceiling and windows, listing what it found and what it estimated. It can be switched off in **⚙ Settings → Claude assistant**.
+- The scanned venue and the panorama stay on the computer you loaded them on; the project's `.json` export doesn't include them.
+
+### What was new in 1.10.0
 
 - **Beams and haze**:
   - brightness from the data sheet (lux at 2 m, beam and field angle) with real falloff;
@@ -274,10 +324,10 @@ A 3D visualizer for **SoundSwitch** (Art-Net / sACN): add the fixtures from your
 
 ### Install
 
-- **Mac:** download **`FreeVisualizer-1.10.0-mac.dmg`**, drag FreeVisualizer to **Applications**.
+- **Mac:** download **`FreeVisualizer-1.11.0-mac.dmg`**, drag FreeVisualizer to **Applications**.
   - First launch shows “Apple could not verify…” (the app isn't signed with an Apple Developer account): press **Done**, then **System Settings → Privacy & Security → Open Anyway**. Or in Terminal: `xattr -cr /Applications/FreeVisualizer.app`.
   - Allow **Local Network** access when asked.
-- **Windows:** run **`FreeVisualizer-1.10.0-windows-setup.exe`**. If SmartScreen appears: **More info → Run anyway**.
+- **Windows:** run **`FreeVisualizer-1.11.0-windows-setup.exe`**. If SmartScreen appears: **More info → Run anyway**.
 
 ### Connect SoundSwitch
 
