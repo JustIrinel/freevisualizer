@@ -5,6 +5,7 @@ import { safeFileName } from './dom.js';
 import { pruneGroups } from './groups.js';
 import { tripodMount, barSlots } from './prop-layout.js';
 import { aimRotation } from './aim.js';
+import { normalizePhotoMatch } from './photo-match.js';
 
 export const PROJECT_VERSION = 1;
 export const AUTOSAVE_KEY = 'freevis.autosave.v1';
@@ -25,6 +26,7 @@ export function emptyProject(name = tr('Proiect nou')) {
     groups: [],
     camera: null,
     views: [],
+    photoMatch: null, // "Potrivește cu o poză": venue photo + 4 floor corners (photo-match.js)
   };
 }
 
@@ -178,6 +180,7 @@ export function normalizeProject(raw) {
   const v3 = (a) => Array.isArray(a) && a.length === 3 && a.every(Number.isFinite);
   p.views = (Array.isArray(p.views) ? p.views : []).filter((x) => x && v3(x.position) && v3(x.target))
     .map((x) => ({ name: String(x.name || '').slice(0, 60), position: [...x.position], target: [...x.target] }));
+  p.photoMatch = normalizePhotoMatch(raw && raw.photoMatch);
   p.version = PROJECT_VERSION;
   return p;
 }

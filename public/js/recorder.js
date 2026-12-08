@@ -3,6 +3,7 @@
 import { h, openModal, toast, numberInput, field, safeFileName } from './dom.js';
 import { tr } from './i18n.js';
 import { cinematicSequence, sceneAnchors, SHOTS } from './camera-moves.js';
+import { formatTime } from './dmx-recorder.js';
 
 const BRAND_KEY = 'freevis.brand.v1';
 
@@ -45,7 +46,7 @@ export function pickMimeType(withAudio = false) {
   return null;
 }
 
-function loadImage(src) {
+export function loadImage(src) {
   return new Promise((resolve) => {
     if (!src) { resolve(null); return; }
     const img = new Image();
@@ -56,14 +57,14 @@ function loadImage(src) {
 }
 
 /** Draw `src` into the whole of `ctx` (cover). */
-function drawCover(ctx, src, W, H) {
+export function drawCover(ctx, src, W, H) {
   const sw = src.width; const sh = src.height;
   const scale = Math.max(W / sw, H / sh);
   const dw = sw * scale; const dh = sh * scale;
   ctx.drawImage(src, (W - dw) / 2, (H - dh) / 2, dw, dh);
 }
 
-function drawOverlay(ctx, W, H, brand, logo, extra) {
+export function drawOverlay(ctx, W, H, brand, logo, extra) {
   const unit = Math.min(W, H);
   const pad = unit * 0.05;
   // Soft gradient so the text reads on bright scenes.
@@ -101,7 +102,7 @@ function drawOverlay(ctx, W, H, brand, logo, extra) {
 }
 
 /** Smooth camera move: a slow orbit around the current target with a gentle push-in. */
-function cinematicPath(vis, duration) {
+export function cinematicPath(vis, duration) {
   const cam = vis.getCamera();
   const [tx, ty, tz] = cam.target;
   const dx = cam.position[0] - tx; const dz = cam.position[2] - tz;
@@ -120,7 +121,8 @@ function cinematicPath(vis, duration) {
 /** Camera for the clip: automatic edit cut on the beat, one cinematic shot, or the saved views in turn. */
 export function cameraPath(app, opts) {
   const vis = app.vis;
-  if (!opts.camera || opts.camera === 'fixed') return null;
+  // In the photo view the camera stays on the photo's viewpoint.
+  if (!opts.camera || opts.camera === 'fixed' || vis.photo) return null;
   if (opts.camera === 'cinematic') return cinematicPath(vis, opts.duration);
   const views = (app.project.views || []).filter((v) => v && v.position && v.target);
   let shots = SHOTS; let beatsPerCut = opts.cutBeats || 16;
@@ -152,6 +154,8 @@ export class ClipRecorder {
   }
 
   async start(opts) {
+    // From a .fvshow: rendered frame by frame (fixed 1/30 s steps), not in real time.
+    if (opts.fromShow) return (await import('./offline-render.js')).renderShowClip(this, opts);
     const app = this.app;
     const vis = app.vis;
     const mime = pickMimeType(!!opts.music);
@@ -286,11 +290,13 @@ export class ClipRecorder {
 }
 
 /** Dialog with format, duration, camera, music and branding options. */
-export async function recordDialog(app) {
+export async function recordDialog(app, preset = {}) {
   if (app.recorder.active) { app.recorder.stop(); return; }
   const mime = pickMimeType();
+  const show = app.dmxShow && app.dmxShow.player;
   const st = {
-    format: 'vertical', duration: 30, camera: 'cuts', cutBeats: 16, overlay: true, demo: !app.dmx.receiving, bpm: app.demoBpm || 126,
+    // In the photo view the camera must stay on the photo's viewpoint.
+    format: 'vertical', duration: 30, camera: app.vis.photo ? 'fixed' : 'cuts', cutBeats: 16, fromShow: !!(preset.fromShow && show), overlay: true, demo: !app.dmx.receiving, bpm: app.demoBpm || 126,
     music: null, caption: app.project.name && !/^Rig |^Proiect nou/.test(app.project.name) && ![tr('Proiect nou'), tr('Rig demo – nuntă / club'), tr('Rig nuntă – sală de evenimente')].includes(app.project.name) ? app.project.name : '', scale: 1, fps: 30,
   };
   const select = (value, options, onChange) => {
@@ -318,6 +324,9 @@ export async function recordDialog(app) {
       field(tr('BPM melodie'), numberInput(st.bpm, (v) => { st.bpm = v; }, { min: 60, max: 200, integer: true }), tr('Tempo-ul piesei: pentru Demo și pentru tăieturile camerei'))),
     field(tr('Text sub logo (opțional)'), caption),
     field(tr('Muzică (opțional, fișier audio)'), musicInput),
+    show ? h('label', { class: 'inline', title: tr('Fiecare cadru video = exact 1/30 s din show, oricât de încet randează calculatorul. Muzica show-ului e pusă automat.') },
+      h('input', { type: 'checkbox', checked: st.fromShow, onchange: (e) => { st.fromShow = e.target.checked; } }),
+      tr('🎬 Din show-ul DMX încărcat („{name}”, {t}) – randat cadru cu cadru, tot show-ul', { name: app.dmxShow.showName, t: formatTime(show.duration) })) : null,
     h('label', { class: 'inline' }, h('input', { type: 'checkbox', checked: st.demo, onchange: (e) => { st.demo = e.target.checked; } }), tr('Folosește show-ul Demo')),
     h('label', { class: 'inline' }, h('input', { type: 'checkbox', checked: st.overlay, onchange: (e) => { st.overlay = e.target.checked; } }), tr('Logo și text: „{text}”', { text: `${brand.text}${brand.subtitle ? ' · ' + brand.subtitle : ''}` })),
     h('div', { class: 'muted small' }, tr('Logo-ul și textul le schimbi din ⚙ Setări → Branding. Cu SoundSwitch pornit, debifează Demo ca să înregistrezi show-ul real pe melodia care rulează.')),
@@ -327,6 +336,6 @@ export async function recordDialog(app) {
     { label: tr('Anulează'), value: null },
     { label: tr('● Pornește înregistrarea'), primary: true, value: 'go' },
   ]);
-  if (res !== 'go' || !mime) return;
+  if (res !== 'go' || (!mime && !st.fromShow)) return;
   await app.recorder.start({ ...st, bitrate: st.scale < 1 ? 8e6 : 14e6 });
 }

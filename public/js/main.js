@@ -15,6 +15,8 @@ import * as dialogs from './dialogs.js';
 import { AssistantPanel } from './assistant.js';
 import { DmxMonitor } from './dmx-monitor.js';
 import { ClipRecorder } from './recorder.js';
+import { DmxShowController } from './dmx-show.js';
+import { PhotoViewController } from './photo-view.js';
 import { aimRotation } from './aim.js';
 import { presetTargets } from './aim-tools.js';
 import { translatePage, tr, tp } from './i18n.js';
@@ -41,6 +43,8 @@ class App {
     this.demoBpm = 126;
     this.recorder = new ClipRecorder(this);
     this.assistant = new AssistantPanel(this);
+    this.dmxShow = new DmxShowController(this);
+    this.photoView = new PhotoViewController(this);
 
     // A click selects the whole group; Alt+click or double-click selects one object.
     this.vis.onPick = (id, { toggle, single }) => {
@@ -93,6 +97,8 @@ class App {
     this.dmx.connect();
     this.monitor = new DmxMonitor(this);
     ui.bindStatic(this);
+    this.dmxShow.bind();
+    this.photoView.bind();
     this._bindKeys();
     requestAnimationFrame((t) => this._loop(t));
     setInterval(() => ui.updateStatus(this), 250);
@@ -153,6 +159,7 @@ class App {
     this._rebuildScene();
     if (this.project.camera) this.vis.setCamera(this.project.camera);
     else this.vis.setView('perspective');
+    this.photoView?.sync();
     this.select(null);
     ui.renderAll(this);
   }
@@ -228,6 +235,7 @@ class App {
     this._applySettings();
     this.vis.buildRoom(this.project.room);
     this._rebuildScene();
+    this.photoView.sync();
     this.setSelection(sel);
     ui.renderAll(this);
     this.saveSoon();
@@ -712,6 +720,13 @@ class App {
   _loop(now) {
     const dt = Math.min(0.1, (now - (this._last || now)) / 1000);
     this._last = now;
+    // While a .fvshow is rendered to video, the renderer steps the app itself (fixed 1/30 s per frame).
+    if (!this.offlineRender) this.stepFrame(dt);
+    requestAnimationFrame((t) => this._loop(t));
+  }
+
+  /** One simulation + render step of `dt` seconds. */
+  stepFrame(dt) {
     this.time += dt;
     const fixtures = this.project.fixtures;
     // Guests dance on this tempo (the demo's BPM; live DMX has no tempo, so the same default).
@@ -719,14 +734,15 @@ class App {
     if (this.dmx.useDemo) {
       renderDemo(fixtures.map((fixture, index) => ({ fixture, profile: this.profile(fixture.profileId), index })), this.dmx, this.time, this.demoBpm);
     }
+    this.dmxShow.update(dt); // a playing .fvshow replaces live / demo input
     this.dmx.beginFrame();
+    this.dmxShow.afterFrame();
     for (const f of fixtures) {
       let rt = this.runtimes.get(f.id);
       if (!rt) { rt = createRuntime(); this.runtimes.set(f.id, rt); }
       this.states.set(f.id, computeState(this.profile(f.profileId), this.dmx.get(f.universe), f.address, rt, dt, this.time, f));
     }
     this.vis.render(dt, this.time, this.states);
-    requestAnimationFrame((t) => this._loop(t));
   }
 
   toggleDemo(on = !this.dmx.useDemo) {

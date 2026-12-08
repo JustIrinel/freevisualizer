@@ -63,6 +63,7 @@
         <h4>Elemente în scenă</h4>
         <div id="propList" class="list"></div>
         <h4>Sală</h4>
+        <div class="row"><button class="grow" data-action="photo-match" title="Pune scena 3D peste o poză a sălii reale">📷 Potrivește cu o poză</button></div>
         <div id="roomForm" class="form"></div>
       </section>
       <section class="tab hidden" id="tab-library">
@@ -86,6 +87,9 @@
         <div class="row">
           <label class="grow">Univers <select id="dmxUniverse"></select></label>
         </div>
+        <div class="row">
+          <button class="grow" data-action="dmx-show" title="Înregistrează DMX-ul din SoundSwitch și redă-l mai târziu, cu muzică">🎬 Înregistrare / redare show</button>
+        </div>
         <canvas id="dmxCanvas" width="320" height="320"></canvas>
         <div id="dmxHover" class="muted small">Treci cu mouse-ul peste un canal.</div>
         <h4>Intrări active</h4>
@@ -102,6 +106,7 @@
           <button data-view="side" title="Lateral (4)">Lateral</button>
           <button data-view="dj" title="Din cabina DJ (5)">DJ</button>
           <button data-view="crowd" title="Din public (6)">Public</button>
+          <button id="photoViewBtn" data-action="photo-view" title="Potrivește cu o poză">📷</button>
         </div>
         <div class="group">
           <button data-tmode="translate" class="active" title="Mută (M): trage direct de obiect (alunecă pe podea, sub mouse) sau de săgețile colorate. W A S D / săgețile mută cu 25 cm (Shift = 5 cm), PageUp/PageDown = sus/jos">✥ Mută</button>
@@ -115,6 +120,7 @@
           <label title="Cantitatea de fum/haze din sală">Haze <input type="range" id="hazeSlider" min="0" max="1" step="0.01"></label>
           <label title="Strălucire (bloom)">Glow <input type="range" id="bloomSlider" min="0" max="2" step="0.01"></label>
           <button data-action="record" class="rec-btn" title="Înregistrează un clip video pentru Instagram / TikTok / oferte">● Clip</button>
+          <button data-action="dmx-show" title="Înregistrare / redare show DMX (.fvshow)">🎬</button>
           <button data-action="present" class="desktop-only" title="Fereastră de prezentare pe al doilea monitor (Cmd+P)">🖥</button>
           <button data-action="fullscreen" title="Ecran complet (F11)">⛶</button>
           <button data-action="hide-ui" title="Ascunde panourile (H)">◱</button>

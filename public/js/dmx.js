@@ -10,6 +10,8 @@ export class DmxStore extends EventTarget {
     this.overrides = new Map(); // displayUniverse -> Map(channelIndex0 -> value)
     this.artnetOffset = 1; // Art-Net universe 0 is shown as universe 1
     this.useDemo = false;
+    this.playback = null; // Map(displayUniverse -> Uint8Array) while a recorded .fvshow plays: replaces live / demo
+    this.onLiveFrame = null; // (displayUniverse, buffer) for every live frame (DMX show recorder)
     this.connected = false;
     this.status = null;
     this.lastLiveAt = 0;
@@ -55,6 +57,7 @@ export class DmxStore extends EventTarget {
     for (let i = 0; i < 512 && i < bin.length; i++) buf[i] = bin.charCodeAt(i);
     this.lastLiveAt = performance.now();
     this.activeInputs.set(`${protocol}:${u}`, { protocol, universe: Number(u), display: universe, at: Date.now() });
+    if (this.onLiveFrame) this.onLiveFrame(universe, buf);
   }
 
   /** Remap live buffers after the Art-Net offset changed. */
@@ -89,11 +92,11 @@ export class DmxStore extends EventTarget {
 
   /** Build the merged buffers for this render frame. */
   beginFrame() {
-    const universes = new Set([...this.live.keys(), ...this.demo.keys(), ...this.overrides.keys()]);
+    const universes = new Set([...this.live.keys(), ...this.demo.keys(), ...this.overrides.keys(), ...(this.playback ? this.playback.keys() : [])]);
     for (const u of universes) {
       let out = this.frame.get(u);
       if (!out) { out = new Uint8Array(512); this.frame.set(u, out); }
-      const src = this.useDemo ? this.demo.get(u) : this.live.get(u);
+      const src = this.playback ? this.playback.get(u) : this.useDemo ? this.demo.get(u) : this.live.get(u);
       if (src) out.set(src); else out.fill(0);
       const ov = this.overrides.get(u);
       if (ov) for (const [i, v] of ov) out[i] = v;
