@@ -1,4 +1,4 @@
-// English for the DMX show recorder / player (Romanian key → English).
+// English for the DMX show recorder / player and the photo match (Romanian key → English).
 export default {
   // DMX show recorder / player
   'Înregistrez – aștept date DMX de la SoundSwitch (sau pornește ▶ Demo).': 'Recording – waiting for DMX from SoundSwitch (or start ▶ Demo).',
@@ -46,4 +46,36 @@ export default {
   'Adaug muzica…': 'Adding the music…',
   'Muzica nu a putut fi adăugată (codec indisponibil) – clipul e fără sunet.': "The music couldn't be added (codec not available) – the clip has no sound.",
   'Muzica nu a putut fi citită: {err}': "The music couldn't be read: {err}",
+  // Photo match
+  '📷 Potrivește cu o poză': '📷 Match a photo',
+  'Potrivește cu o poză': 'Match a photo',
+  'Pune scena 3D peste o poză a sălii reale': 'Put the 3D scene over a photo of the real venue',
+  'Imaginea nu poate fi citită': "The image can't be read",
+  'Punctele nu formează un patrulater valid – verifică cele 4 colțuri.': "The points don't form a valid quadrilateral – check the 4 corners.",
+  'Nu pot calcula perspectiva: poza e făcută prea „din față” sau colțurile nu sunt ale unui dreptunghi.': "Can't work out the perspective: the photo is taken too “head-on” or the corners are not those of a rectangle.",
+  'Colțurile par în ordine inversă – A și C rămân, schimbă B cu D.': 'The corners seem to be in reverse order – keep A and C, swap B and D.',
+  'Vedere din poză: scena 3D peste poza sălii reale': 'Photo view: the 3D scene over the photo of the real venue',
+  'Ascunde podeaua și pereții 3D ca să se vadă sala reală din poză': 'Hide the 3D floor and walls so the real venue in the photo shows',
+  'Ascunde sala virtuală': 'Hide the virtual venue',
+  '📷 Vedere din poză': '📷 Photo view',
+  'Mută colțurile sau schimbă dimensiunile': 'Move the corners or change the sizes',
+  '✎ Ajustează': '✎ Adjust',
+  '✕ Vedere normală': '✕ Normal view',
+  'Alege o poză a sălii (de preferat cu tot ringul de dans sau toată podeaua în cadru).': 'Choose a photo of the venue (ideally with the whole dance floor or the whole floor in the frame).',
+  'Click pe colțul {c} ({n}/4).': 'Click corner {c} ({n}/4).',
+  'Cameră: la {h} m înălțime, {d} m de centrul sălii, obiectiv {fov}° vertical · abatere {err} px. Grila verde trebuie să stea pe podea.': 'Camera: {h} m high, {d} m from the centre of the room, lens {fov}° vertical · error {err} px. The green grid must lie on the floor.',
+  'Lățime dreptunghi (m) – A→B': 'Rectangle width (m) – A→B',
+  'Adâncime dreptunghi (m) – B→C': 'Rectangle depth (m) – B→C',
+  'Centru X în scenă (m)': 'Centre X in the scene (m)',
+  'Centru Z în scenă (m)': 'Centre Z in the scene (m)',
+  'Rotire (°)': 'Rotation (°)',
+  'Folosește ringul de dans din scenă': 'Use the dance floor in the scene',
+  'Folosește toată sala ({w} × {d} m)': 'Use the whole room ({w} × {d} m)',
+  '📂 Alege poza': '📂 Choose the photo',
+  'Resetează punctele': 'Reset the points',
+  'Click pe cele 4 colțuri ale unui dreptunghi de pe podea (ringul de dans, mocheta, toată sala), în ordine: A = stânga-spate (spre DJ), B = dreapta-spate, C = dreapta-față, D = stânga-față. Trage de puncte ca să le ajustezi.': 'Click the 4 corners of a rectangle on the floor (dance floor, carpet, the whole room), in order: A = back-left (towards the DJ), B = back-right, C = front-right, D = front-left. Drag the points to adjust them.',
+  'Ascunde sala virtuală (se vede poza în loc de podea și pereți)': 'Hide the virtual venue (the photo shows instead of the floor and walls)',
+  '🗑 Șterge potrivirea': '🗑 Remove the match',
+  'Alege poza și pune toate cele 4 colțuri.': 'Choose the photo and place all 4 corners.',
+  'Gata: vezi scena din locul de unde s-a făcut poza. Apasă 📷 ca să revii la vederea normală.': 'Done: you see the scene from where the photo was taken. Press 📷 to go back to the normal view.',
 };

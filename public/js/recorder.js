@@ -261,7 +261,8 @@ export async function recordDialog(app, preset = {}) {
   const mime = pickMimeType();
   const show = app.dmxShow && app.dmxShow.player;
   const st = {
-    format: 'vertical', duration: 30, camera: 'cinematic', fromShow: !!(preset.fromShow && show), overlay: true, demo: !app.dmx.receiving, bpm: app.demoBpm || 126,
+    // In the photo view the camera must stay on the photo's viewpoint.
+    format: 'vertical', duration: 30, camera: app.vis.photo ? 'fixed' : 'cinematic', fromShow: !!(preset.fromShow && show), overlay: true, demo: !app.dmx.receiving, bpm: app.demoBpm || 126,
     music: null, caption: app.project.name && !/^Rig |^Proiect nou/.test(app.project.name) && ![tr('Proiect nou'), tr('Rig demo – nuntă / club'), tr('Rig nuntă – sală de evenimente')].includes(app.project.name) ? app.project.name : '', scale: 1, fps: 30,
   };
   const select = (value, options, onChange) => {

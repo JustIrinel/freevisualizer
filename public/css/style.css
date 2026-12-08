@@ -271,3 +271,14 @@ html[lang="ro"] .lang-btn [data-lang="ro"], html[lang="en"] .lang-btn [data-lang
 .show-info { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 body.recording .show-panel, body.ui-hidden .show-panel { display: none; }
 
+/* Photo match (photo-view.js) */
+.photo-match .photo-stage { display: flex; justify-content: center; align-items: center; min-height: 160px; background: #0b0b10; border: 1px solid var(--line); border-radius: 8px; padding: 6px; }
+.photo-canvas { max-width: 100%; cursor: crosshair; touch-action: none; border-radius: 4px; }
+.photo-empty { padding: 40px 16px; text-align: center; }
+.photo-status { min-height: 1.4em; color: #9be3b0; }
+.photo-status.bad { color: var(--bad); }
+.photo-bar { position: absolute; bottom: 14px; left: 8px; z-index: 5; display: flex; gap: 4px; align-items: center; padding: 3px 3px 3px 10px; background: rgba(14, 14, 20, .82); border: 1px solid var(--line); border-radius: 8px; backdrop-filter: blur(6px); }
+.photo-bar button { border: 0; background: transparent; padding: 4px 8px; }
+.photo-bar button:hover { background: #24242f; }
+.photo-bar button.active { background: #2a2245; }
+body.recording .photo-bar, body.ui-hidden .photo-bar { display: none; }

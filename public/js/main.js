@@ -16,6 +16,7 @@ import { AssistantPanel } from './assistant.js';
 import { DmxMonitor } from './dmx-monitor.js';
 import { ClipRecorder } from './recorder.js';
 import { DmxShowController } from './dmx-show.js';
+import { PhotoViewController } from './photo-view.js';
 import { aimRotation } from './aim.js';
 import { translatePage, tr, tp } from './i18n.js';
 import { expandToGroups, splitLocked, lockedIds, makeGroup, ungroup as ungroupItems, findGroup, groupMembers, pruneGroups } from './groups.js';
@@ -42,6 +43,7 @@ class App {
     this.recorder = new ClipRecorder(this);
     this.assistant = new AssistantPanel(this);
     this.dmxShow = new DmxShowController(this);
+    this.photoView = new PhotoViewController(this);
 
     // A click selects the whole group; Alt+click or double-click selects one object.
     this.vis.onPick = (id, { toggle, single }) => {
@@ -95,6 +97,7 @@ class App {
     this.monitor = new DmxMonitor(this);
     ui.bindStatic(this);
     this.dmxShow.bind();
+    this.photoView.bind();
     this._bindKeys();
     requestAnimationFrame((t) => this._loop(t));
     setInterval(() => ui.updateStatus(this), 250);
@@ -155,6 +158,7 @@ class App {
     this._rebuildScene();
     if (this.project.camera) this.vis.setCamera(this.project.camera);
     else this.vis.setView('perspective');
+    this.photoView?.sync();
     this.select(null);
     ui.renderAll(this);
   }
@@ -230,6 +234,7 @@ class App {
     this._applySettings();
     this.vis.buildRoom(this.project.room);
     this._rebuildScene();
+    this.photoView.sync();
     this.setSelection(sel);
     ui.renderAll(this);
     this.saveSoon();

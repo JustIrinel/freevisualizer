@@ -21,6 +21,7 @@ import { qualityPreset, qualityLabels, shadowBudget, floorFinish, DEFAULT_QUALIT
 import { patchShadowChunks, patchHighlightKnee, ShadowAtlas, chooseCasters } from './shadows.js';
 import { PlanarReflection } from './reflections.js';
 import { Particles } from './particles.js';
+import { coverFit } from './photo-match.js';
 
 // Shadow lookups read one atlas texture; patched before any material compiles.
 const SHADOWS_OK = patchShadowChunks();
@@ -446,6 +447,7 @@ export class Visualizer {
     const buf = this.renderer.getDrawingBufferSize(new THREE.Vector2());
     this.reflection.setSize(buf.x, buf.y);
     this.labels.setSize(this.container.clientWidth || 1, this.container.clientHeight || 1);
+    this._fitPhoto();
   }
 
   // ------------------------------------------------------------ room
@@ -1393,6 +1395,7 @@ export class Visualizer {
   }
 
   _animateCamera(pos, target) {
+    if (this.photo) this.clearPhotoCamera();
     this._camAnim = { fromPos: this.camera.position.clone(), fromTarget: this.orbit.target.clone(), pos, target, t: 0 };
   }
 
@@ -1403,10 +1406,71 @@ export class Visualizer {
 
   setCamera(c) {
     if (!c) return;
+    if (this.photo) this.clearPhotoCamera();
     this._camAnim = null;
     this.camera.position.set(...c.position);
     this.orbit.target.set(...c.target);
     this.orbit.update();
+  }
+
+  // ------------------------------------------------------------ photo match
+  /** Photo of the real venue shown behind the scene in photo view (<img> / <canvas>; null removes it). */
+  setPhotoBackground(image) {
+    if (this._photoTex) { this._photoTex.dispose(); this._photoTex = null; }
+    if (image) {
+      this._photoTex = new THREE.Texture(image);
+      this._photoTex.colorSpace = THREE.SRGBColorSpace;
+      this._photoTex.needsUpdate = true;
+    }
+    this._fitPhoto();
+  }
+
+  /**
+   * Look through the camera of a matched photo ({ fovY, position, quaternion, target, imageWidth, imageHeight }).
+   * The orbit stays off until clearPhotoCamera() (any view button / camera move ends the photo view).
+   */
+  setPhotoCamera(pose) {
+    if (!this.photo) this._photoPrev = { camera: this.getCamera(), fov: this.camera.fov };
+    this._camAnim = null;
+    this.photo = { fovY: pose.fovY, aspect: pose.imageWidth / pose.imageHeight };
+    this.camera.position.set(pose.position.x, pose.position.y, pose.position.z);
+    this.camera.quaternion.set(pose.quaternion.x, pose.quaternion.y, pose.quaternion.z, pose.quaternion.w);
+    this.orbit.target.set(pose.target.x, pose.target.y, pose.target.z);
+    this.orbit.enabled = false;
+    this._fitPhoto();
+    if (this.onPhotoView) this.onPhotoView(true);
+  }
+
+  clearPhotoCamera() {
+    if (!this.photo) return;
+    this.photo = null;
+    const prev = this._photoPrev;
+    this._photoPrev = null;
+    this.orbit.enabled = true;
+    this.setRoomHidden(false);
+    if (prev) {
+      this.camera.fov = prev.fov;
+      this.camera.updateProjectionMatrix();
+      this.setCamera(prev.camera);
+    }
+    if (this.onPhotoView) this.onPhotoView(false);
+  }
+
+  /** Hide the virtual room (floor, walls, decor) so the real photo shows through. */
+  setRoomHidden(on) {
+    this.roomGroup.visible = !on;
+  }
+
+  /** Photo "cover" in the viewport: same crop for the background and the camera's field of view. */
+  _fitPhoto() {
+    if (!this.photo) return;
+    const fit = coverFit(this.photo.fovY, this.photo.aspect, this.camera.aspect);
+    this.camera.fov = fit.fov;
+    this.camera.updateProjectionMatrix();
+    if (this._photoTex) {
+      this._photoTex.repeat.set(fit.repeat[0], fit.repeat[1]);
+      this._photoTex.offset.set(fit.offset[0], fit.offset[1]);
+    }
   }
 
   _collectEmitters() {
@@ -1444,7 +1508,7 @@ export class Visualizer {
       this.orbit.target.lerpVectors(a.fromTarget, a.target, k);
       if (a.t >= 1) this._camAnim = null;
     }
-    this.orbit.update();
+    if (!this.photo) this.orbit.update();
 
     // Fog machines thicken the haze, which then slowly clears.
     let fogOut = 0;
@@ -1507,7 +1571,10 @@ export class Visualizer {
     } else {
       this.reflection.uniforms.uReflectOn.value = 0;
     }
+    const background = this.scene.background;
+    if (this.photo && this._photoTex) this.scene.background = this._photoTex;
     this.composer.render(dt);
+    this.scene.background = background;
     this.scene.matrixWorldAutoUpdate = true;
     this._countFps(dt);
     if (this.onAfterRender) this.onAfterRender(dt);
