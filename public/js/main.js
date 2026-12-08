@@ -17,6 +17,7 @@ import { DmxMonitor } from './dmx-monitor.js';
 import { ClipRecorder } from './recorder.js';
 import { DmxShowController } from './dmx-show.js';
 import { PhotoViewController } from './photo-view.js';
+import { PanoViewController } from './pano-view.js';
 import { aimRotation } from './aim.js';
 import { normalizeScan, scanRoomSize } from './real-room.js';
 import { presetTargets } from './aim-tools.js';
@@ -46,6 +47,7 @@ class App {
     this.assistant = new AssistantPanel(this);
     this.dmxShow = new DmxShowController(this);
     this.photoView = new PhotoViewController(this);
+    this.panoView = new PanoViewController(this);
     // A scanned venue that can't be loaded (file deleted, another computer): say so, the virtual room stands in.
     this.vis.onScanStatus = (state, info) => {
       if (state === 'error') toast(tr('Sala scanată nu s-a putut încărca ({err}). Arăt sala virtuală; reimport-o din Scenă → 🏠 Sala scanată.', { err: info.error }), 'error', 8000);
@@ -104,6 +106,7 @@ class App {
     ui.bindStatic(this);
     this.dmxShow.bind();
     this.photoView.bind();
+    this.panoView.bind();
     this._bindKeys();
     requestAnimationFrame((t) => this._loop(t));
     setInterval(() => ui.updateStatus(this), 250);
@@ -165,6 +168,7 @@ class App {
     if (this.project.camera) this.vis.setCamera(this.project.camera);
     else this.vis.setView('perspective');
     this.photoView?.sync();
+    this.panoView?.sync();
     this.select(null);
     ui.renderAll(this);
   }
@@ -242,6 +246,7 @@ class App {
     this.vis.buildRoom(this.project.room);
     this._rebuildScene();
     this.photoView.sync();
+    this.panoView.sync();
     this.setSelection(sel);
     ui.renderAll(this);
     this.saveSoon();
@@ -284,7 +289,7 @@ class App {
     const name = (this.project.name || 'proiect').replace(/[^\p{L}\p{N} _.-]/gu, '').trim() || 'proiect';
     downloadJson(this.project, `${name}.freevis.json`);
     // The scan itself (a big .glb) stays on this computer: on another one the project opens with the virtual room.
-    if (this.project.room.scan) toast(tr('Fișierul .json nu include sala scanată: pe alt calculator reimport-o din Scenă → 🏠 Sala scanată.'), 'info', 7000);
+    if (this.project.room.scan || this.project.panorama) toast(tr('Fișierul .json nu include sala scanată și panorama 360°: pe alt calculator le reimporți din Scenă.'), 'info', 7000);
   }
 
   async importProject() {

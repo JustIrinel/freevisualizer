@@ -7,6 +7,7 @@ import { tripodMount, barSlots } from './prop-layout.js';
 import { aimRotation } from './aim.js';
 import { normalizePhotoMatch } from './photo-match.js';
 import { normalizeScan, scanRoomSize } from './real-room.js';
+import { normalizePanorama } from './pano-math.js';
 
 export const PROJECT_VERSION = 1;
 export const AUTOSAVE_KEY = 'freevis.autosave.v1';
@@ -28,6 +29,7 @@ export function emptyProject(name = tr('Proiect nou')) {
     camera: null,
     views: [],
     photoMatch: null, // "Potrivește cu o poză": venue photo + 4 floor corners (photo-match.js)
+    panorama: null, // "Panoramă 360°": equirectangular photo of the venue + 4 floor corners (pano-math.js)
   };
 }
 
@@ -187,6 +189,7 @@ export function normalizeProject(raw) {
   p.views = (Array.isArray(p.views) ? p.views : []).filter((x) => x && v3(x.position) && v3(x.target))
     .map((x) => ({ name: String(x.name || '').slice(0, 60), position: [...x.position], target: [...x.target] }));
   p.photoMatch = normalizePhotoMatch(raw && raw.photoMatch);
+  p.panorama = normalizePanorama(raw && raw.panorama);
   p.version = PROJECT_VERSION;
   return p;
 }

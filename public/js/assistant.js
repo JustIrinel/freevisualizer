@@ -130,6 +130,13 @@ function getScene(app) {
           note: 'Real venue scanned in 3D (iPhone LiDAR / Matterport). Floor at y = 0, DJ wall at -z; the walls are the room box.',
         },
       } : {}),
+      ...(p.panorama ? {
+        panorama: {
+          name: p.panorama.name, room: p.panorama.room, camera: { ...p.panorama.capture, height: p.panorama.camHeight },
+          on_scan: p.panorama.useScan, active: !!(app.panoView && app.panoView.active),
+          note: '360° photo of the real venue: set_view "panorama" shows the show from where it was taken, with the lights over the real room.',
+        },
+      } : {}),
     },
     props: p.props.map((o) => ({
       id: o.id, type: o.type, name: o.name, position: o.position, rotation: o.rotation, params: o.params,

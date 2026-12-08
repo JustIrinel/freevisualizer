@@ -27,7 +27,11 @@ import { Particles } from './particles.js';
 import { coverFit } from './photo-match.js';
 import { gltfLoader } from './models3d.js';
 import { bakedExposure } from './real-room.js';
-import { buildScanMeshes, scanCatcher, setBakedLevel, limitTexture } from './real-room3d.js';
+import { buildScanMeshes, scanCatcher, setBakedLevel, limitTexture, panoMaterial, panoBox } from './real-room3d.js';
+import { worldToImageColumnMajor } from './pano-math.js';
+
+/** Props hidden in the 360° view (the real ones are in the photo). */
+const PANO_HIDDEN_PROPS = new Set(['table', 'headtable', 'crowd']);
 
 // Shadow lookups read one atlas texture; patched before any material compiles.
 const SHADOWS_OK = patchShadowChunks();
@@ -372,6 +376,7 @@ export class Visualizer {
     const tone = q.toneMapping === 'agx' ? THREE.AgXToneMapping : THREE.ACESFilmicToneMapping;
     this.renderer.toneMapping = tone;
     this.renderer.toneMappingExposure = q.toneMapping === 'agx' ? 0.95 : 0.9;
+    if (this.pano) this._applyPanoMode();
     if (!prev || !this.composer || prev.msaa !== q.msaa || prev.ao !== q.ao || prev.aoScale !== q.aoScale) this._buildComposer(q);
     this._applyPixelRatio();
     this.resize();
@@ -514,6 +519,7 @@ export class Visualizer {
     this._markShadows(this.roomGroup, 'room');
     this._applyScanLook();
     this._applyFloors();
+    if (this.pano) this._applyPanoMode();
   }
 
   /**
@@ -664,6 +670,7 @@ export class Visualizer {
     this.scene.environmentIntensity = (0.04 + h * 0.4 + (s.workLights ? 0.2 : 0)) * night.environment;
     if (this.venue) this.venue.setHouse(h);
     this._applyScanLook();
+    this._applyPanoLook();
     const dark = new THREE.Color(0x030305).multiplyScalar(night.background);
     const lit = new THREE.Color(0x2b2724);
     const c = dark.lerp(lit, h);
@@ -1235,6 +1242,14 @@ export class Visualizer {
 
   /** Alt + mouse wheel turns the selection (Shift = fine steps); the plain wheel still zooms. */
   _onWheel(e) {
+    if (this.pano) {
+      // 360° view: the wheel zooms (field of view), the camera stays where the photo was taken.
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      this.camera.fov = Math.max(30, Math.min(100, this.camera.fov + Math.sign(e.deltaY) * 4));
+      this.camera.updateProjectionMatrix();
+      return;
+    }
     if (!e.altKey || !this._movableIds().length || this._placing) return;
     e.preventDefault();
     e.stopImmediatePropagation();
@@ -1516,6 +1531,7 @@ export class Visualizer {
 
   _animateCamera(pos, target) {
     if (this.photo) this.clearPhotoCamera();
+    if (this.pano) this.clearPanoCamera();
     this._camAnim = { fromPos: this.camera.position.clone(), fromTarget: this.orbit.target.clone(), pos, target, t: 0 };
   }
 
@@ -1533,6 +1549,7 @@ export class Visualizer {
   setCamera(c) {
     if (!c) return;
     if (this.photo) this.clearPhotoCamera();
+    if (this.pano) this.clearPanoCamera();
     this._camAnim = null;
     this.camera.position.set(...c.position);
     this.orbit.target.set(...c.target);
@@ -1556,6 +1573,7 @@ export class Visualizer {
    * The orbit stays off until clearPhotoCamera() (any view button / camera move ends the photo view).
    */
   setPhotoCamera(pose) {
+    if (this.pano) this.clearPanoCamera();
     if (!this.photo) this._photoPrev = { camera: this.getCamera(), fov: this.camera.fov };
     this._camAnim = null;
     this.photo = { fovY: pose.fovY, aspect: pose.imageWidth / pose.imageHeight };
@@ -1580,6 +1598,129 @@ export class Visualizer {
       this.setCamera(prev.camera);
     }
     if (this.onPhotoView) this.onPhotoView(false);
+  }
+
+  // ------------------------------------------------------------ 360° panorama
+  /**
+   * Panorama of the real venue (project.panorama + its loaded <img>/<canvas>; null removes it).
+   * It is painted on a box of the fitted room, or on the scan (pano.useScan), seen from the spot
+   * where it was taken. Shown only in the 360° view (setPanoCamera).
+   */
+  setPanorama(pano, image) {
+    this._disposePano();
+    if (!pano || !image) { if (this.pano) this.clearPanoCamera(); return; }
+    const tex = new THREE.Texture(image);
+    limitTexture(tex, this.renderer.capabilities.maxTextureSize || 4096);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.minFilter = THREE.LinearFilter;
+    tex.generateMipmaps = false;
+    tex.needsUpdate = true;
+    const mat = panoMaterial(tex, { x: pano.capture.x, y: pano.camHeight, z: pano.capture.z }, worldToImageColumnMajor(pano));
+    const group = panoBox(pano.room.width, pano.room.depth, pano.room.height, mat);
+    group.visible = false;
+    this._markShadows(group, 'room');
+    this.scene.add(group);
+    this._panoData = { pano, texture: tex, mat, group };
+    if (this.pano) this._applyPanoMode();
+  }
+
+  _disposePano() {
+    const d = this._panoData;
+    if (!d) return;
+    this._panoData = null;
+    this.roomGroup.traverse((o) => { if (o.userData.bakedMat) { o.material = o.userData.bakedMat; delete o.userData.bakedMat; } });
+    this.scene.remove(d.group);
+    d.group.traverse((o) => o.geometry?.dispose());
+    d.mat.dispose();
+    d.texture.dispose();
+  }
+
+  /** Enter the 360° view: camera at the capture spot, looking at the DJ; drag turns, the wheel zooms. */
+  setPanoCamera() {
+    const d = this._panoData;
+    if (!d) return false;
+    if (this.photo) this.clearPhotoCamera();
+    const o = this.orbit;
+    if (!this.pano) {
+      this._panoPrev = {
+        camera: this.getCamera(), fov: this.camera.fov,
+        orbit: { pan: o.enablePan, zoom: o.enableZoom, rotateSpeed: o.rotateSpeed, maxPolar: o.maxPolarAngle, minDistance: o.minDistance },
+      };
+    }
+    this._camAnim = null;
+    const p = d.pano;
+    this.pano = { asset: p.asset };
+    this.camera.position.set(p.capture.x, p.camHeight, p.capture.z);
+    o.target.set(p.capture.x, p.camHeight, p.capture.z - 0.01);
+    Object.assign(o, { enablePan: false, enableZoom: false, rotateSpeed: -0.35, maxPolarAngle: Math.PI, minDistance: 0 });
+    this.camera.fov = 75;
+    this.camera.updateProjectionMatrix();
+    o.update();
+    this._applyPanoMode();
+    if (this.onPanoView) this.onPanoView(true);
+    return true;
+  }
+
+  clearPanoCamera() {
+    if (!this.pano) return;
+    this.pano = null;
+    const prev = this._panoPrev;
+    this._panoPrev = null;
+    if (prev) {
+      const po = prev.orbit;
+      Object.assign(this.orbit, { enablePan: po.pan, enableZoom: po.zoom, rotateSpeed: po.rotateSpeed, maxPolarAngle: po.maxPolar, minDistance: po.minDistance });
+      this.camera.fov = prev.fov;
+      this.camera.updateProjectionMatrix();
+      this.setCamera(prev.camera);
+    }
+    this._applyPanoMode();
+    if (this.onPanoView) this.onPanoView(false);
+  }
+
+  /** Look direction in the 360° view: horizontal angle (degrees, 0 = towards the DJ) and elevation. */
+  setPanoLook(yawDeg, pitchDeg = 0) {
+    if (!this.pano) return;
+    const p = this.camera.position;
+    const a = yawDeg * Math.PI / 180; const e = pitchDeg * Math.PI / 180;
+    this.orbit.target.set(p.x - Math.sin(a) * Math.cos(e) * 0.01, p.y + Math.sin(e) * 0.01, p.z - Math.cos(a) * Math.cos(e) * 0.01);
+    this.orbit.update();
+  }
+
+  getPanoLook() {
+    const d = this.orbit.target.clone().sub(this.camera.position);
+    return { yaw: Math.atan2(-d.x, -d.z) * 180 / Math.PI, pitch: Math.asin(Math.max(-1, Math.min(1, d.y / (d.length() || 1)))) * 180 / Math.PI };
+  }
+
+  /** What the 360° view shows: the panorama box or the scan wearing the panorama, real tables hidden. */
+  _applyPanoMode() {
+    const d = this._panoData;
+    const on = !!(this.pano && d);
+    const useScan = on && d.pano.useScan && this.room?.source === 'scan' && this.scanState?.status === 'ready';
+    if (d) d.group.visible = on && !useScan;
+    this.roomGroup.visible = !on || useScan;
+    this.roomGroup.traverse((o) => {
+      if (!o.userData.scan) return;
+      if (useScan) { if (!o.userData.bakedMat) o.userData.bakedMat = o.material; o.material = d.mat; } else if (o.userData.bakedMat) { o.material = o.userData.bakedMat; delete o.userData.bakedMat; }
+    });
+    const hide = on && d.pano.hideProps;
+    for (const o of this.objects.values()) if (o.type === 'prop' && PANO_HIDDEN_PROPS.has(o.data.type)) o.model.root.visible = !hide;
+    // Planar mirrors would reflect a painted room: off in the 360° view; neutral tone keeps the photo's colours.
+    const q = this.quality;
+    if (q) {
+      this.reflection.enabled = !on && q.reflections === 'planar';
+      this.renderer.toneMapping = on ? THREE.NeutralToneMapping : (q.toneMapping === 'agx' ? THREE.AgXToneMapping : THREE.ACESFilmicToneMapping);
+      this.renderer.toneMappingExposure = on ? 1 : (q.toneMapping === 'agx' ? 0.95 : 0.9);
+    }
+    this._applyPanoLook();
+  }
+
+  _applyPanoLook() {
+    const d = this._panoData;
+    if (!d) return;
+    const h = this.houseLevel();
+    d.mat.emissiveIntensity = bakedExposure(h, !!this.settings.nightShow, d.pano.exposure);
+    d.mat.color.setScalar(1 - 0.75 * h);
   }
 
   /** Hide the virtual room (floor, walls, decor) so the real photo shows through. */

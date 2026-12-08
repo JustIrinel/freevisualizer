@@ -44,7 +44,7 @@ Everything the user can do in the interface, you can do with tools — do it dir
 - Projects: new_project (asks the user to confirm in the page and offers to save the open project first), list_projects, open_project (also confirmed), save_project. After switching project, call get_scene again: old ids are gone.
 - Groups and locks: group_items, ungroup_items, rename_group, lock_items. Anywhere a tool takes "ids" you can give fixture / prop ids or names, or a group id or name (= all of its members).
 - Arranging: duplicate_items (offset in metres), align_items, distribute_items, select_items (to show the user what you mean), aim_preset (floor / fan / cross), readdress_fixtures (consecutive DMX addresses, left to right).
-- The view: set_settings (haze, house lights, bloom, Night show, quality…), set_view / save_view (camera views, also the user's saved views), demo (built-in light show with a BPM when SoundSwitch is not sending).
+- The view: set_settings (haze, house lights, bloom, Night show, quality…), set_view / save_view (camera views, also the user's saved views; view "panorama" when get_scene.room lists a 360° panorama of the real venue), demo (built-in light show with a BPM when SoundSwitch is not sending).
 - get_scene also lists the groups, saved views, view settings and what is selected.`;
 
 const WEB_PROMPT = `
@@ -197,10 +197,10 @@ const APP_TOOLS = [
   },
   {
     name: 'set_view',
-    description: 'Move the camera to a standard view or to one of the user\'s saved views (saved_name).',
+    description: 'Move the camera to a standard view or to one of the user\'s saved views (saved_name). "panorama" looks from where the 360° photo of the real venue was taken (only when get_scene lists a panorama).',
     input_schema: {
       type: 'object', additionalProperties: false,
-      properties: { view: { type: 'string', enum: ['perspective', 'front', 'top', 'side', 'dj', 'crowd'] }, saved_name: { type: 'string' } },
+      properties: { view: { type: 'string', enum: ['perspective', 'front', 'top', 'side', 'dj', 'crowd', 'panorama'] }, saved_name: { type: 'string' } },
     },
   },
   {

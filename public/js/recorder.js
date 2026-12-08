@@ -118,11 +118,22 @@ export function cinematicPath(vis, duration) {
   };
 }
 
+/** 360° view: the camera stays on the photo's spot and pans slowly across the room (±25°). */
+export function panoPath(vis, duration) {
+  const start = vis.getPanoLook();
+  return (t) => {
+    const k = Math.min(1, t / duration);
+    const e = k * k * (3 - 2 * k);
+    vis.setPanoLook(start.yaw - 25 + 50 * e, start.pitch);
+  };
+}
+
 /** Camera for the clip: automatic edit cut on the beat, one cinematic shot, or the saved views in turn. */
 export function cameraPath(app, opts) {
   const vis = app.vis;
   // In the photo view the camera stays on the photo's viewpoint.
   if (!opts.camera || opts.camera === 'fixed' || vis.photo) return null;
+  if (vis.pano) return panoPath(vis, opts.duration);
   if (opts.camera === 'cinematic') return cinematicPath(vis, opts.duration);
   const views = (app.project.views || []).filter((v) => v && v.position && v.target);
   let shots = SHOTS; let beatsPerCut = opts.cutBeats || 16;

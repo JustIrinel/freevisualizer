@@ -216,3 +216,59 @@ export function scanPositions(source) {
   }
   return { positions, index };
 }
+
+// ------------------------------------------------------------------ 360° panorama
+/**
+ * Material that paints a 360° panorama onto any surface by its direction from the spot where
+ * the photo was taken (exact seen from there), as albedo and as baked light (setBakedLevel).
+ * capture: { x, y, z } camera position in the world; worldToImage: column-major 3×3 (pano-math).
+ */
+export function panoMaterial(texture, capture, worldToImage) {
+  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 1, roughness: 0.92, metalness: 0, side: THREE.FrontSide });
+  mat.envMapIntensity = 0.12;
+  mat.userData.baked = true;
+  mat.userData.albedo = new THREE.Color(1, 1, 1);
+  const uniforms = {
+    uPano: { value: texture },
+    uPanoCam: { value: new THREE.Vector3(capture.x, capture.y, capture.z) },
+    uPanoRot: { value: new THREE.Matrix3().fromArray(worldToImage) },
+  };
+  mat.userData.pano = uniforms;
+  mat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vPanoWorld;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvPanoWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vPanoWorld;\nuniform sampler2D uPano;\nuniform vec3 uPanoCam;\nuniform mat3 uPanoRot;')
+      // No mipmaps (the u seam would show a line): plain linear sampling by direction.
+      .replace('#include <map_fragment>', 'vec3 panoDir = normalize(uPanoRot * (vPanoWorld - uPanoCam));\nvec3 panoColor = texture2D(uPano, equirectUv(panoDir)).rgb;\ndiffuseColor.rgb *= panoColor;')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= panoColor;');
+  };
+  mat.customProgramCacheKey = () => 'pano';
+  return mat;
+}
+
+/** Closed box (faces inward) for the panorama when there is no scan: the room as fitted from the corners. */
+export function panoBox(w, d, hgt, material) {
+  const g = new THREE.Group();
+  g.name = 'pano-room';
+  const box = new THREE.Mesh(new THREE.BoxGeometry(w, hgt, d), material);
+  box.geometry.translate(0, hgt / 2, 0);
+  // Faces inward: flip the winding so FrontSide shows from inside.
+  const idx = box.geometry.index.array;
+  for (let i = 0; i < idx.length; i += 3) { const t = idx[i + 1]; idx[i + 1] = idx[i + 2]; idx[i + 2] = t; }
+  box.geometry.computeVertexNormals();
+  box.userData.isRoom = true;
+  box.userData.pano = true;
+  g.add(box);
+  // A separate floor (same material) so it receives shadows / gloss like the room floor.
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(w, d), material);
+  floor.rotation.x = -Math.PI / 2;
+  floor.position.y = 0.002;
+  floor.userData.isRoom = true;
+  floor.userData.pano = true;
+  floor.userData.floor = true;
+  g.add(floor);
+  return g;
+}

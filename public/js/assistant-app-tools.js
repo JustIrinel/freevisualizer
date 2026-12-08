@@ -301,7 +301,15 @@ function setView(app, input) {
     app.vis.flyTo(v);
     return { view: v.name };
   }
-  if (!VIEWS.includes(input.view)) throw new Error(`view must be one of ${VIEWS.join(', ')}, or give saved_name.`);
+  if (input.view === 'panorama') {
+    const pv = app.panoView;
+    if (!pv || !pv.pano) throw new Error('No 360° panorama in this project: the user adds one from Scenă → 🌐 Panoramă 360°.');
+    if (!pv.image) throw new Error('The 360° panorama image is still loading or missing on this computer.');
+    if (!pv.enter()) throw new Error('Could not enter the 360° view.');
+    return { view: 'panorama' };
+  }
+  if (!VIEWS.includes(input.view)) throw new Error(`view must be one of ${VIEWS.join(', ')}, panorama, or give saved_name.`);
+  if (app.panoView && app.panoView.active) app.panoView.exit();
   app.vis.setView(input.view);
   return { view: input.view };
 }

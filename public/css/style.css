@@ -278,6 +278,9 @@ body.recording .show-panel, body.ui-hidden .show-panel { display: none; }
 /* Photo match (photo-view.js) */
 .photo-match .photo-stage { display: flex; justify-content: center; align-items: center; min-height: 160px; background: #0b0b10; border: 1px solid var(--line); border-radius: 8px; padding: 6px; }
 .photo-canvas { max-width: 100%; cursor: crosshair; touch-action: none; border-radius: 4px; }
+.pano-video { display: flex; flex-direction: column; gap: 6px; }
+.pano-video-el { width: 100%; max-height: 220px; background: #000; border-radius: 6px; }
+.pano-video input[type=range] { flex: 1; }
 .photo-empty { padding: 40px 16px; text-align: center; }
 .photo-status { min-height: 1.4em; color: #9be3b0; }
 .photo-status.bad { color: var(--bad); }
