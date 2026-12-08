@@ -77,6 +77,7 @@ jobs:
           tag_name: ${{ inputs.release || github.ref_name }}
           target_commitish: ${{ github.sha }}
           name: FreeVisualizer ${{ inputs.release || github.ref_name }}
+          prerelease: ${{ contains(inputs.release || github.ref_name, '-') }}
           body_path: .github/release-notes.md
           files: dist/*.dmg
 
@@ -104,5 +105,6 @@ jobs:
           tag_name: ${{ inputs.release || github.ref_name }}
           target_commitish: ${{ github.sha }}
           name: FreeVisualizer ${{ inputs.release || github.ref_name }}
+          prerelease: ${{ contains(inputs.release || github.ref_name, '-') }}
           body_path: .github/release-notes.md
           files: dist/*.exe

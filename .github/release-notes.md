@@ -1,7 +1,32 @@
 Vizualizator 3D pentru **SoundSwitch** (Art-Net / sACN): adaugi fixturile din rigul tău și vezi show-ul live.
 *English below.*
 
-## Ce e nou în 1.9.1
+## Ce e nou în 1.10.0 beta 1 (versiune de test)
+
+Prima parte din 1.10: show-ul arată mai aproape de ce se vede la eveniment. Razele realiste în fum, look-ul „Show de noapte”, înregistrarea DMX și „Potrivește cu o poză” vin în 1.10.0 finală.
+
+- **Aparatele se mișcă precum motoarele reale.** Un Intimidator face pan-ul complet în ~2,6 s, cu accelerare și frânare. Până acum orice mișcare dura ~0,2 s. Canalul de viteză pan/tilt contează acum.
+- **Fișele reale ale rigului tău**, din proiectul SoundSwitch și din manuale:
+  - **moving head 200W 3-în-1** (toate 4): gobo-uri, prismă, frost, focus și zoom; roata de culori trece lin dintr-o culoare în alta;
+  - **B-Eye 870**: model 3D nou, cu 7 lentile hexagonale care se rotesc, o rază pe fiecare bilă și inelul de lumină auxiliară;
+  - **Intimidator Spot LED 250**: cele 7 gobo-uri desenate după manual, rotație și scroll corecte, unghi real de 17°;
+  - **Panther 60**: rază de 4°, tilt 220°, strobe 0,5–10 Hz;
+  - **7 Vintage**: albul cald al fiecărui cap se vede din nou.
+- **Roți mecanice**: culoarea și gobo-ul nu se mai schimbă instantaneu, roata se rotește până la poziția nouă. La jumătatea drumului vezi raza împărțită în două culori, ca la aparatul real. Un slot negru stinge raza.
+- **Strobe corect**: flash-urile rapide nu mai „pâlpâie aleator” din cauza cadrelor pe secundă.
+- **Unelte de țintire** în panoul fixturii:
+  - **„Încotro bate”**: de exemplu „35° în jos, spre public · atinge podeaua la 4,3 m · cerc de lumină ⌀ 1,4 m”;
+  - **🔦 Rază de test**: aprinde aparatul alb, fără gobo și prismă, ca să vezi exact unde bate;
+  - presetări **Spre ringul de dans**, **Evantai**, **Încrucișat** pentru aparatele selectate.
+- **Camera cinematică la ● Clip**: regia automată taie pe beat (8, 16 sau 32 de timpi, după BPM). Camera trece prin dronă deasupra ringului, „ca un invitat” pe ring, „din cabina DJ”, apropiere spre lumini și orbită. Fiecare cadru poate fi folosit și singur.
+- **★ Vederi**: salvezi unghiul camerei cu un nume (ex. „Intrarea mirilor”) și revii la el oricând. Vederile rămân în proiect și pot fi folosite ca tăieturi în clip.
+- La import din GDTF / D4 se păstrează direcția zoom-ului (unele aparate au raza cea mai largă la 0).
+
+**De știut:**
+- În SoundSwitch, zoom-ul real al moving head-urilor 3-în-1 e canalul numit „Auto Play” (ch16).
+- Culorile roții, unghiul de zoom (4°–24°) ale 3-în-1 și timpii motoarelor sunt estimați până primim fișa tehnică completă.
+
+## Ce era nou în 1.9.1
 
 - **Elemente de scenă noi** (Scenă → Adaugă):
   - **Stativ boxă**: stativ pe stâlp, cu boxa activă pe el (10", 12" sau 15"); înălțimea se reglează;
@@ -110,14 +135,14 @@ Pe un laptop mai slab, dacă imaginea merge greu, pune **Setări → Imagine →
 
 ## Instalare pe Mac
 
-1. Descarcă **`FreeVisualizer-1.9.1-mac.dmg`** de mai jos, deschide-l și trage FreeVisualizer în **Applications**.
+1. Descarcă **`FreeVisualizer-1.10.0-beta.1-mac.dmg`** de mai jos, deschide-l și trage FreeVisualizer în **Applications**.
 2. La prima pornire: **click dreapta pe aplicație → Deschide → Deschide**.
    Pe macOS 15 sau mai nou, dacă tot e blocată, mergi la **Setări sistem → Confidențialitate și securitate** și apasă **Deschide oricum**.
 3. Când apare întrebarea despre **Rețea locală**, apasă **Permite**.
 
 ## Instalare pe Windows
 
-Descarcă **`FreeVisualizer-1.9.1-windows-setup.exe`** și rulează-l. Dacă apare SmartScreen, alege **Mai multe informații → Rulează oricum**.
+Descarcă **`FreeVisualizer-1.10.0-beta.1-windows-setup.exe`** și rulează-l. Dacă apare SmartScreen, alege **Mai multe informații → Rulează oricum**.
 
 ## Conectare cu SoundSwitch
 
@@ -131,7 +156,23 @@ Descarcă **`FreeVisualizer-1.9.1-windows-setup.exe`** și rulează-l. Dacă apa
 
 A 3D visualizer for **SoundSwitch** (Art-Net / sACN): add the fixtures from your rig and watch the show live.
 
-### What's new in 1.9
+### What's new in 1.10.0 beta 1 (test build)
+
+- **Moving heads move like real motors** (full pan in ~2.6 s on an Intimidator, with acceleration), and the pan/tilt speed channel works.
+- **Real sheets for the rig**:
+  - 200W 3-in-1 heads with gobos, prism, frost, focus, zoom and a linear colour wheel;
+  - **B-Eye 870** 3D model with 7 rotating lenses and the aux ring;
+  - Intimidator's 7 real gobos;
+  - Panther 4° beam.
+- **Mechanical wheels**: colours and gobos travel, with a real split colour halfway; a black slot is dark.
+- **Correct strobe** at any frame rate.
+- **Aiming tools**:
+  - a live “where it aims” readout (angle, where it hits, light circle size);
+  - a white test beam;
+  - At the dance floor / Fan / Crossed presets.
+- **Cinematic clip camera** cutting on the beat between drone, guest, DJ booth, push-in and orbit shots, plus **★ Views** (named saved camera views).
+
+### What was new in 1.9
 
 - **Your fixtures look like the real ones**, at real size: BeamZ Panther 60 (realistic 3D model), Chauvet Intimidator Spot LED 250, UKing ZQ01104 (36 LEDs, each in its own colour), 7 Vintage (gold cups, filament bulbs and RGB LED rings), ADJ Entour Faze; applied automatically on import.
 - **Real shadows**: people, truss and booth block the light; gobos land on shoulders; haze beams are cut by objects.
@@ -208,10 +249,10 @@ A 3D visualizer for **SoundSwitch** (Art-Net / sACN): add the fixtures from your
 
 ### Install
 
-- **Mac:** download **`FreeVisualizer-1.9.1-mac.dmg`**, drag FreeVisualizer to **Applications**.
+- **Mac:** download **`FreeVisualizer-1.10.0-beta.1-mac.dmg`**, drag FreeVisualizer to **Applications**.
   - First launch: **right-click → Open → Open**. On macOS 15+, if it is still blocked: **System Settings → Privacy & Security → Open Anyway**.
   - Allow **Local Network** access when asked.
-- **Windows:** run **`FreeVisualizer-1.9.1-windows-setup.exe`**. If SmartScreen appears: **More info → Run anyway**.
+- **Windows:** run **`FreeVisualizer-1.10.0-beta.1-windows-setup.exe`**. If SmartScreen appears: **More info → Run anyway**.
 
 ### Connect SoundSwitch
 
