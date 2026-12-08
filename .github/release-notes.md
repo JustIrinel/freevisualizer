@@ -1,7 +1,12 @@
 Vizualizator 3D pentru **SoundSwitch** (Art-Net / sACN): adaugi fixturile din rigul tău și vezi show-ul live.
 *English below.*
 
-## Ce e nou în 1.11.0 – „Sala ta reală”
+## Ce e nou în 1.11.1
+
+- **Invitații de la mese stau liniștiți pe scaune.** Până acum, unii „săreau” în picioare și înapoi de câteva ori pe secundă. Acum stau așezați și doar gesticulează și vorbesc între ei.
+- Mișcările invitaților care stau de vorbă în picioare și ale DJ-ului din spatele pupitrului sunt și ele mai line.
+
+## Ce era nou în 1.11.0 – „Sala ta reală”
 
 Te vezi montat în sala în care cânți, cu luminile show-ului peste pereții, podeaua și tavanul ei. Așa le arăți mirilor și organizatorilor cum va arăta seara, înainte de eveniment.
 
@@ -183,14 +188,14 @@ Pe un laptop mai slab, dacă imaginea merge greu, pune **Setări → Imagine →
 
 ## Instalare pe Mac
 
-1. Descarcă **`FreeVisualizer-1.11.0-mac.dmg`** de mai jos, deschide-l și trage FreeVisualizer în **Applications**.
+1. Descarcă **`FreeVisualizer-1.11.1-mac.dmg`** de mai jos, deschide-l și trage FreeVisualizer în **Applications**.
 2. La prima pornire apare „Apple could not verify FreeVisualizer…”, pentru că aplicația nu e semnată cu un cont Apple Developer. Apasă **Done**, apoi mergi la **Setări sistem → Confidențialitate și securitate**. Jos, la **Securitate**, apasă **Deschide oricum** și confirmă.
    Sau, în **Terminal**: `xattr -cr /Applications/FreeVisualizer.app`, apoi o deschizi normal.
 3. Când apare întrebarea despre **Rețea locală**, apasă **Permite**.
 
 ## Instalare pe Windows
 
-Descarcă **`FreeVisualizer-1.11.0-windows-setup.exe`** și rulează-l. Dacă apare SmartScreen, alege **Mai multe informații → Rulează oricum**.
+Descarcă **`FreeVisualizer-1.11.1-windows-setup.exe`** și rulează-l. Dacă apare SmartScreen, alege **Mai multe informații → Rulează oricum**.
 
 ## Conectare cu SoundSwitch
 
@@ -204,7 +209,12 @@ Descarcă **`FreeVisualizer-1.11.0-windows-setup.exe`** și rulează-l. Dacă ap
 
 A 3D visualizer for **SoundSwitch** (Art-Net / sACN): add the fixtures from your rig and watch the show live.
 
-### What's new in 1.11.0 – “Your real venue”
+### What's new in 1.11.1
+
+- **Seated guests stay in their chairs.** Some used to pop up to standing and back several times a second; now they stay seated and only gesture and chat.
+- Smoother motion for the guests talking on their feet and for the DJ behind the booth.
+
+### What was new in 1.11.0 – “Your real venue”
 
 See your setup in the venue you're playing, with the show's lights on its real walls, floor and ceiling.
 
@@ -324,10 +334,10 @@ See your setup in the venue you're playing, with the show's lights on its real w
 
 ### Install
 
-- **Mac:** download **`FreeVisualizer-1.11.0-mac.dmg`**, drag FreeVisualizer to **Applications**.
+- **Mac:** download **`FreeVisualizer-1.11.1-mac.dmg`**, drag FreeVisualizer to **Applications**.
   - First launch shows “Apple could not verify…” (the app isn't signed with an Apple Developer account): press **Done**, then **System Settings → Privacy & Security → Open Anyway**. Or in Terminal: `xattr -cr /Applications/FreeVisualizer.app`.
   - Allow **Local Network** access when asked.
-- **Windows:** run **`FreeVisualizer-1.11.0-windows-setup.exe`**. If SmartScreen appears: **More info → Run anyway**.
+- **Windows:** run **`FreeVisualizer-1.11.1-windows-setup.exe`**. If SmartScreen appears: **More info → Run anyway**.
 
 ### Connect SoundSwitch
 

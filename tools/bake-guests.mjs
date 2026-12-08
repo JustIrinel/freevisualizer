@@ -425,7 +425,6 @@ function bakeClips(body, female, usedBones) {
   const djScale = (female ? DJ_HEIGHT.female : DJ_HEIGHT.male) / new THREE.Box3().setFromBufferAttribute(body.geometry.attributes.position).max.y * 1.02;
   const rows = [];
   const meta = [];
-  const mixer = new THREE.AnimationMixer(root);
   for (const def of CLIPS) {
     let clip = clipByName(def.src);
     if (female) {
@@ -434,13 +433,16 @@ function bakeClips(body, female, usedBones) {
     }
     const seconds = def.beats ? def.beats * 0.5 : clip.duration;
     const frames = Math.max(2, Math.round(seconds * (def.fps || FPS)));
-    const action = mixer.clipAction(clip);
-    action.play();
     const start = rows.length;
     for (let f = 0; f < frames; f++) {
       const u = f / frames; // loop fraction
       const srcLen = def.srcLen || clip.duration;
+      // A fresh mixer for every frame: an AnimationMixer only writes a bone when its value changed
+      // since the frame before, so after skeleton.pose() the bones that hold still (a seated guest's
+      // pelvis and legs) would stay in the bind pose. Up to v1.11.0 that made seated guests jump.
       skeleton.pose();
+      const mixer = new THREE.AnimationMixer(root);
+      mixer.clipAction(clip).play();
       mixer.setTime(def.still ? 0 : (def.beats ? u * Math.min(srcLen, clip.duration) : u * clip.duration) % clip.duration);
       root.updateMatrixWorld(true);
       if (def.layer && def.layer.startsWith('dj')) djLayer(def.layer, u, def.beats, get, djScale);
@@ -455,9 +457,10 @@ function bakeClips(body, female, usedBones) {
         for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) row[k * 12 + r * 4 + c] = e[c * 4 + r];
       });
       rows.push(row);
+      // Only now: stopping restores the bones to how the mixer found them.
+      mixer.stopAllAction();
+      mixer.uncacheRoot(root);
     }
-    action.stop();
-    mixer.uncacheAction(clip);
     meta.push({ name: def.name, row: start, frames, beats: def.beats || 0, seconds, hit: def.hit || 0 });
   }
   return { rows, meta };
