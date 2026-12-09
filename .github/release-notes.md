@@ -1,7 +1,17 @@
 Vizualizator 3D pentru **SoundSwitch** (Art-Net / sACN): adaugi fixturile din rigul tău și vezi show-ul live.
 *English below.*
 
-## Ce e nou în 1.12.0 – „Nunta ca în realitate”
+## Ce e nou în 1.12.1 – B-Eye ca în realitate
+
+**🔆 B-Eye: „ochiurile” și caleidoscopul**
+- B-Eye-ul proiectează acum pe podea și pe pereți **pătrățelele** reale ale aparatului: imaginea cipului LED din spatele fiecărei lentile, clară pe zoom îngust și moale pe zoom larg.
+- Când se rotesc lentilele, raza fiecărei bile se deviază, iar la jumătatea drumului dintre două lentile **se desparte în două**. Așa apare caleidoscopul care se rotește, cu **pătratul fix în mijloc** și **petalele** în jur.
+- Fiecare pătrățel și fiecare rază din fum are **culoarea bilei ei**. Dacă dai culori diferite bilelor din SoundSwitch, le vezi separat pe pereți.
+- Pe aparat, lentilele se aprind „în valuri” pe măsură ce placa se rotește.
+
+**De știut:** efectul îl pot face 6–8 aparate în același timp, la fel ca gobo-urile spoturilor. Celelalte fac un cerc simplu de lumină.
+
+## Ce era nou în 1.12.0 – „Nunta ca în realitate”
 
 Sala arată acum ca o nuntă adevărată, cu mese aranjate, oameni reali și mirii la masa lor. Și te poți plimba prin ea ca un invitat.
 
@@ -221,14 +231,14 @@ Pe un laptop mai slab, dacă imaginea merge greu, pune **Setări → Imagine →
 
 ## Instalare pe Mac
 
-1. Descarcă **`FreeVisualizer-1.12.0-mac.dmg`** de mai jos, deschide-l și trage FreeVisualizer în **Applications**.
+1. Descarcă **`FreeVisualizer-1.12.1-mac.dmg`** de mai jos, deschide-l și trage FreeVisualizer în **Applications**.
 2. La prima pornire apare „Apple could not verify FreeVisualizer…”, pentru că aplicația nu e semnată cu un cont Apple Developer. Apasă **Done**, apoi mergi la **Setări sistem → Confidențialitate și securitate**. Jos, la **Securitate**, apasă **Deschide oricum** și confirmă.
    Sau, în **Terminal**: `xattr -cr /Applications/FreeVisualizer.app`, apoi o deschizi normal.
 3. Când apare întrebarea despre **Rețea locală**, apasă **Permite**.
 
 ## Instalare pe Windows
 
-Descarcă **`FreeVisualizer-1.12.0-windows-setup.exe`** și rulează-l. Dacă apare SmartScreen, alege **Mai multe informații → Rulează oricum**.
+Descarcă **`FreeVisualizer-1.12.1-windows-setup.exe`** și rulează-l. Dacă apare SmartScreen, alege **Mai multe informații → Rulează oricum**.
 
 ## Conectare cu SoundSwitch
 
@@ -242,7 +252,15 @@ Descarcă **`FreeVisualizer-1.12.0-windows-setup.exe`** și rulează-l. Dacă ap
 
 A 3D visualizer for **SoundSwitch** (Art-Net / sACN): add the fixtures from your rig and watch the show live.
 
-### What's new in 1.12.0 – “A real wedding”
+### What's new in 1.12.1 – B-Eye like the real one
+
+- **🔆 B-Eye “eyes” and kaleidoscope**: the B-Eye now projects the real fixture's **little squares** on the floor and walls (the image of the LED chip behind each lens, sharp at the narrow zoom, soft at the wide end).
+  - Turning the lenses deflects each bead's beam; halfway between two lenses it **splits in two**: the turning kaleidoscope with the **fixed square in the middle** and **petals** around it.
+  - Every square and every haze beam has **its bead's colour**.
+  - The lenses light up in waves as the plate turns.
+  - Up to 6–8 fixtures show the effect at once (like the spots' gobos); the others light a plain circle.
+
+### What was new in 1.12.0 – “A real wedding”
 
 - **👥 Realistic guests**: real people instead of mannequins, on the dance floor and at the tables: men in suits with shirt and tie, women in short or long dresses, with real faces, hair and hands.
   - Every guest wears their own colours; some keep their original clothes.
@@ -386,10 +404,10 @@ See your setup in the venue you're playing, with the show's lights on its real w
 
 ### Install
 
-- **Mac:** download **`FreeVisualizer-1.12.0-mac.dmg`**, drag FreeVisualizer to **Applications**.
+- **Mac:** download **`FreeVisualizer-1.12.1-mac.dmg`**, drag FreeVisualizer to **Applications**.
   - First launch shows “Apple could not verify…” (the app isn't signed with an Apple Developer account): press **Done**, then **System Settings → Privacy & Security → Open Anyway**. Or in Terminal: `xattr -cr /Applications/FreeVisualizer.app`.
   - Allow **Local Network** access when asked.
-- **Windows:** run **`FreeVisualizer-1.12.0-windows-setup.exe`**. If SmartScreen appears: **More info → Run anyway**.
+- **Windows:** run **`FreeVisualizer-1.12.1-windows-setup.exe`**. If SmartScreen appears: **More info → Run anyway**.
 
 ### Connect SoundSwitch
 
