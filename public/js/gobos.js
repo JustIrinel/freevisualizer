@@ -3,6 +3,7 @@
 // manager that gives the projection to a limited number of spot lights.
 import * as THREE from 'three';
 import { GOBO_DESIGNS, MAX_COPIES } from './gobo-layout.js';
+import { DIE_COLORS, MAX_IMAGES, MAX_BEADS } from './beye-optics.js';
 
 export { projectionLayout } from './gobo-layout.js';
 
@@ -379,6 +380,148 @@ export class ProjectionTexture {
   }
 }
 
+// ------------------------------------------------------------------ B-Eye projection
+// The lenses of a bee-eye head project the image of each bead's RGBW chip: a square of four
+// dies (R G / B W, thin dark gaps between them), sharp at the narrow end of the zoom, a soft
+// round spot at the wide end; images deflected far off the axis stretch into petals.
+const BEYE_IMAGES = MAX_IMAGES;
+const BEYE_BEADS = MAX_BEADS;
+const glslVec3 = (c) => `vec3(${c.map((v) => v.toFixed(3)).join(', ')})`;
+const beyeFragment = /* glsl */ `
+  uniform float uField;
+  uniform float uRadius;
+  uniform float uBlur;
+  uniform float uStretch;
+  uniform int uCount;
+  uniform vec4 uImg[${BEYE_IMAGES}];
+  uniform vec4 uDies[${BEYE_BEADS}];
+  varying vec2 vUv;
+  const vec3 DIE_R = ${glslVec3(DIE_COLORS[0])};
+  const vec3 DIE_G = ${glslVec3(DIE_COLORS[1])};
+  const vec3 DIE_B = ${glslVec3(DIE_COLORS[2])};
+  const vec3 DIE_W = ${glslVec3(DIE_COLORS[3])};
+  void main() {
+    vec2 q = (vUv * 2.0 - 1.0) * uField;
+    // The lens still images the chip when out of focus: a bigger, softer, rounder square.
+    float hs = 1.0 - 0.3 * uBlur;                    // half size of the bright core (share of the radius)
+    float edge = 0.025 + 0.18 * uBlur;               // defocus
+    float roundness = 0.75 * smoothstep(0.45, 1.0, uBlur);
+    // Dies side by side, but the lens and the chip's own diffuser already blend them a lot.
+    float mixDies = 0.6 + 0.4 * smoothstep(0.1, 0.5, uBlur);
+    float gaps = 1.0 - smoothstep(0.08, 0.35, uBlur);
+    vec3 sum = vec3(0.0);
+    for (int k = 0; k < ${BEYE_IMAGES}; k++) {
+      if (k >= uCount) break;
+      vec4 im = uImg[k];
+      vec2 v = q - im.xy;
+      // Petal: longer along the deflection (off-axis aberration) …
+      float d = length(im.xy);
+      if (d > 1e-4) {
+        vec2 dir = im.xy / d;
+        float along = dot(v, dir) / (1.0 + uStretch * d);
+        // … and narrower across (about the same area): long petals with dark gaps between them.
+        float across = dot(v, vec2(-dir.y, dir.x)) * (1.0 + 0.6 * uStretch * d);
+        v = dir * along + vec2(-dir.y, dir.x) * across;
+      }
+      vec2 u = v / uRadius;
+      if (max(abs(u.x), abs(u.y)) > 1.6) continue;
+      vec2 a = abs(u);
+      float sq = (1.0 - smoothstep(hs - edge, hs + edge, a.x)) * (1.0 - smoothstep(hs - edge, hs + edge, a.y));
+      float rnd = 1.0 - smoothstep(hs - edge, hs + edge, length(u));
+      float shape = mix(sq, rnd, roundness);
+      // Thin dark gaps between the four dies.
+      float gap = 1.0 - smoothstep(0.035, 0.075, min(a.x, a.y) / hs);
+      shape *= 1.0 - 0.85 * gap * gaps;
+      vec4 dl = uDies[int(im.w + 0.5)];
+      vec3 rr = DIE_R * dl.x; vec3 gg = DIE_G * dl.y; vec3 bb = DIE_B * dl.z; vec3 ww = DIE_W * dl.w;
+      vec3 quad = u.y < 0.0 ? (u.x < 0.0 ? rr : gg) : (u.x < 0.0 ? bb : ww);
+      vec3 col = mix(quad, (rr + gg + bb + ww) * 0.25, mixDies);
+      sum += im.z * shape * col;
+    }
+    gl_FragColor = vec4(min(sum, vec3(8.0)), 1.0);
+  }
+`;
+
+let beyeQuad = null;
+function getBEyeQuad() {
+  if (beyeQuad) return beyeQuad;
+  const material = new THREE.ShaderMaterial({
+    uniforms: {
+      uField: { value: 1 },
+      uRadius: { value: 0.05 },
+      uBlur: { value: 0 },
+      uStretch: { value: 0 },
+      uCount: { value: 0 },
+      uImg: { value: Array.from({ length: BEYE_IMAGES }, () => new THREE.Vector4()) },
+      uDies: { value: Array.from({ length: BEYE_BEADS }, () => new THREE.Vector4()) },
+    },
+    vertexShader: quadVertex,
+    fragmentShader: beyeFragment,
+    depthTest: false,
+    depthWrite: false,
+  });
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
+  mesh.frustumCulled = false;
+  const scene = new THREE.Scene();
+  scene.add(mesh);
+  beyeQuad = { scene, camera: new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), material };
+  return beyeQuad;
+}
+
+/**
+ * Per-fixture projection of a bee-eye head (same interface as ProjectionTexture for the
+ * light manager). request({ key, fieldTan, radius, blur, stretch, images: [{x, y, w, bead}],
+ * dies: [[r, g, b, w] per bead, already scaled] }).
+ */
+export class BEyeProjection {
+  constructor(size = 512) {
+    this.target = new THREE.WebGLRenderTarget(size, size, { type: THREE.HalfFloatType, depthBuffer: false, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+    this.texture = this.target.texture;
+    this.key = null;
+    this.layout = null;
+    this.dirty = false;
+  }
+
+  request(layout) {
+    this.layout = layout;
+    if (layout.key !== this.key) this.dirty = true;
+  }
+
+  render(renderer) {
+    if (!this.dirty || !this.layout) return;
+    this.dirty = false;
+    const L = this.layout;
+    this.key = L.key;
+    const q = getBEyeQuad();
+    const u = q.material.uniforms;
+    u.uField.value = L.fieldTan;
+    u.uRadius.value = L.radius;
+    u.uBlur.value = L.blur;
+    u.uStretch.value = L.stretch;
+    const n = Math.min(BEYE_IMAGES, L.images.length);
+    u.uCount.value = n;
+    for (let i = 0; i < n; i++) {
+      const im = L.images[i];
+      u.uImg.value[i].set(im.x, im.y, im.w, im.bead);
+    }
+    for (let b = 0; b < BEYE_BEADS; b++) {
+      const d = L.dies[b];
+      if (d) u.uDies.value[b].set(d[0], d[1], d[2], d[3]); else u.uDies.value[b].set(0, 0, 0, 0);
+    }
+    const prev = renderer.getRenderTarget();
+    const auto = renderer.autoClear;
+    renderer.autoClear = true;
+    renderer.setRenderTarget(this.target);
+    renderer.render(q.scene, q.camera);
+    renderer.setRenderTarget(prev);
+    renderer.autoClear = auto;
+  }
+
+  dispose() {
+    this.target.dispose();
+  }
+}
+
 // ------------------------------------------------------------------ light manager
 /**
  * Only a few spot lights can carry a projection (each one is a texture and a
@@ -412,6 +555,8 @@ export class GoboLightManager {
       const mapped = i < this.max;
       const light = m.light;
       light.penumbra = mapped && m.projActive ? 0.04 : 0.45;
+      // A model whose projection carries the colours (B-Eye) relights itself for either case.
+      if (m.setMapped) m.setMapped(mapped && m.projActive);
       if (!mapped) { light.map = null; return; }
       light.map = m.projActive ? m.proj.texture : getOpenTexture();
       // Keep the projection's "up" glued to the head so it turns with it.

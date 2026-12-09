@@ -191,6 +191,12 @@ test('B-Eye: 58 channels, 7 RGBW beads + auxiliary ring, foreground colour on ev
     const one = state(b, { 8: 255, [22 + 2 * 4 + 2]: 255 });
     one.pixels.slice(0, 7).forEach((px, k) => near(px.intensity, k === 2 ? 1 : 0));
     rgbNear(one.pixels[2].color, [0, 0, 1]);
+    // Dies of each bead's RGBW chip (projected side by side): bead 1 red + blue, the foreground white adds.
+    const dies = state(b, { 8: 255, 22: 255, 24: 255, 13: 128 });
+    dies.pixels[0].dies.forEach((v, k) => near(v, [1, 0, 1, 128 / 255][k], 0.01));
+    dies.pixels[1].dies.forEach((v, k) => near(v, [0, 0, 0, 128 / 255][k], 0.01));
+    assert.strictEqual(dies.pixels[7].dies, undefined); // the auxiliary ring is not a bead
+    state(b, { 8: 0, 22: 255 }).pixels[0].dies.forEach((v) => near(v, 0));
     // Master dimmer 0: beads dark; the auxiliary ring has its own dimmer.
     const aux = state(b, { 8: 0, 10: 255, 50: 255, 52: 255, 54: 255 });
     near(aux.pixels[0].intensity, 0);

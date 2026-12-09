@@ -9,7 +9,8 @@ import {
   intimidator250, flat36Body, slimBracket, entourFaze,
 } from './fixture-parts.js';
 import { applyModel } from './models3d.js';
-import { ProjectionTexture, projectionLayout } from './gobos.js';
+import { ProjectionTexture, BEyeProjection, projectionLayout } from './gobos.js';
+import { beadLayout, beyeImages, beyeKey, lensShares, scaledDies, MAX_BEADS } from './beye-optics.js';
 import { motorLimits, createAxis, stepAxis } from './motion.js';
 import {
   fixturePhotometry, beamShape, beamLevel, candelaAt, lightIntensity, spotCone, legacyPointCandela,
@@ -724,14 +725,20 @@ class MovingHeadModel extends BaseModel {
   }
 }
 
-// ------------------------------------------------------------------ B-Eye (7 rotating lenses)
-const BEYE_PITCH = 0.074;
-const BEYE_SPREAD = 13; // ° an outer bead's beam leans outwards at the widest zoom
+// ------------------------------------------------------------------ B-Eye (rotating lens plate)
+const BEYE_FACE = 0.11; // m, radius available for the lens array on the face
+const BEYE_BEAMS = 12; // haze beams drawn (the strongest images)
+// One bead's image carries 1/n of the head's light. Stacked on the axis (lenses centred) they add
+// up to the head's photometry; spread out, each one is lifted a little (like the prism copies) so
+// the pattern still reads at a wider zoom.
+const BEYE_SPREAD_BOOST = 3;
 
 /**
- * "Bee eye" wash: round head with 7 hex lenses (one RGBW bead behind each) that turn together,
- * and an RGB auxiliary ring around the face. Each bead has its own beam; when the zoom opens
- * the outer beams lean outwards, so turning the lenses sweeps them around (kaleidoscope).
+ * "Bee eye" head: RGBW beads fixed on the board behind a plate of hexagonal lenses that turns
+ * (lens rotation) and moves along the axis (zoom), plus an RGB auxiliary ring around the face.
+ * beye-optics.js works out where each bead's light leaves (one or two lenses, deflected, split);
+ * the projection (gobos.js BEyeProjection) draws the image of every chip on walls and floor and
+ * gives the haze beams their squares and petals.
  */
 class BEyeModel extends BaseModel {
   constructor(fixture, profile, ctx) {
@@ -749,22 +756,23 @@ class BEyeModel extends BaseModel {
     this.head.add(built.group);
     const frontY = built.frontY;
 
-    // Lens plate: 7 hex lenses, turning with the lens rotation channel.
+    // Beads (7 / 19 / 37) and the lens plate in front of them, turning with the lens rotation.
+    this.count = Math.max(1, Math.min(MAX_BEADS, profile.pixelsAddMaster || 7));
+    const layout = beadLayout(this.count);
+    const rings = this.count >= 37 ? 3 : this.count >= 19 ? 2 : 1;
+    const pitch = BEYE_FACE / (rings + 0.5);
+    this.pitch = pitch;
+    this.layout = layout;
     this.lensPlate = new THREE.Group();
     this.lensPlate.position.y = frontY + 0.004;
     this.head.add(this.lensPlate);
-    this.beads = hex7Layout(BEYE_PITCH).map(([x, z]) => {
+    this.lenses = layout.map(([x, z]) => {
       const mat = lensMaterial(null);
-      const hexLens = new THREE.Mesh(new THREE.CylinderGeometry(BEYE_PITCH * 0.55, BEYE_PITCH * 0.55, 0.012, 6), mat);
-      hexLens.position.set(x, 0, z);
+      const hexLens = new THREE.Mesh(new THREE.CylinderGeometry(pitch * 0.55, pitch * 0.55, 0.012, 6), mat);
+      hexLens.position.set(x * pitch, 0, z * pitch);
       this.lensPlate.add(hexLens);
-      const beam = new Beam();
-      beam.mesh.position.set(x, 0.007, z);
-      this.lensPlate.add(beam.mesh);
-      this.beams.push(beam);
-      return { x, z, mat, beam };
+      return { x: x * pitch, z: z * pitch, mat };
     });
-    this.beam = this.beads[3].beam; // centre bead (mirror ball, emitter())
     // Auxiliary RGB ring around the face.
     this.auxMat = lensMaterial(null);
     const ring = new THREE.Mesh(new THREE.TorusGeometry(0.128, 0.008, 10, 48), this.auxMat);
@@ -772,11 +780,29 @@ class BEyeModel extends BaseModel {
     ring.position.y = frontY;
     this.head.add(ring);
 
+    // Haze beams and the light: in the head's frame (they do not turn with the lenses).
     this.beamOrigin = new THREE.Group();
     this.beamOrigin.position.y = frontY;
     this.head.add(this.beamOrigin);
-    const light = this.createLight(profile.beamAngle[1] + BEYE_SPREAD * 2);
+    this.pool = [];
+    for (let i = 0; i < BEYE_BEAMS; i++) {
+      const beam = new Beam();
+      beam.mesh.position.y = 0.011;
+      this.beamOrigin.add(beam.mesh);
+      this.beams.push(beam);
+      this.pool.push(beam);
+    }
+    this.beam = this.pool[0]; // strongest image (mirror ball, emitter())
+    const light = this.createLight(profile.beamAngle[1] + 30);
     if (light) this.beamOrigin.add(light);
+    this.proj = null;
+    this.projActive = false;
+    this.optics = null;
+    if (light && ctx.goboLights) {
+      light.shadow.camera.near = 0.05;
+      light.shadow.focus = 1;
+      ctx.goboLights.register(this);
+    }
     this.addLabel();
     this.label.position.y = 0.6;
     this.motor = motorLimits(profile);
@@ -789,20 +815,101 @@ class BEyeModel extends BaseModel {
     const step = Math.min(0.5, dt || 0);
     this.yoke.rotation.y = THREE.MathUtils.degToRad(stepAxis(this.panAxis, s.pan, this.motor.pan, step, s.ptSpeed ?? 1));
     this.head.rotation.x = THREE.MathUtils.degToRad(stepAxis(this.tiltAxis, s.tilt, this.motor.tilt, step, s.ptSpeed ?? 1));
-    this.lensPlate.rotation.y = s.lensRot || 0;
+    const rot = s.lensRot || 0;
+    this.lensPlate.rotation.y = rot;
+    const n = this.count;
     const px = s.pixels || [];
-    const spread = Math.tan(THREE.MathUtils.degToRad(BEYE_SPREAD * (s.zoom || 0))) / BEYE_PITCH;
-    const gain = this.beamGain(s.beamAngle, g, 0.75, { share: 1 / this.beads.length });
-    this.beads.forEach((b, i) => {
-      const p = px[i] || { color: s.color, intensity: s.intensity };
-      setLens(b.mat, p.color, p.intensity, 6);
-      b.beam.aim(b.x * spread, b.z * spread);
-      b.beam.set(p.color, p.intensity * gain, this.shape.beam, undefined, this.shape.field);
+    const beads = Array.from({ length: n }, (_, i) => px[i] || { color: s.color, intensity: s.intensity });
+    const opt = beyeImages({ count: n, lensRot: rot, zoom: s.zoom || 0, beamAngle: s.beamAngle, narrowAngle: this.profile.beamAngle[0] });
+    this.optics = opt;
+
+    // Lens plate: each lens glows with the light that leaves through it.
+    const shares = lensShares(opt, n);
+    this.lenses.forEach((lens, j) => {
+      const c = [0, 0, 0];
+      for (const [b, w] of shares[j]) {
+        const p = beads[b];
+        for (let k = 0; k < 3; k++) c[k] += p.color[k] * p.intensity * w;
+      }
+      const m = Math.max(c[0], c[1], c[2]);
+      setLens(lens.mat, m > 0 ? [c[0] / m, c[1] / m, c[2] / m] : [0, 0, 0], Math.min(1, m), 6);
     });
-    const aux = px[7];
+    const aux = px[n];
     setLens(this.auxMat, aux ? aux.color : [0, 0, 0], aux ? aux.intensity : 0, 4);
-    // One spot light for the whole face (the beads together).
-    this.updateLight(s.color, s.intensity, s.beamAngle + BEYE_SPREAD * 2 * (s.zoom || 0), 150, s.beamAngle);
+
+    // Projection: the image of every chip (colours of the dies, deflection, split, petals).
+    this.projActive = !!(this.light && this.ctx.goboLights && s.intensity > 0.002);
+    let onAxis = 0; let total = 0;
+    for (const im of opt.images) { total += im.w; if (Math.hypot(im.x, im.y) < opt.radius) onAxis += im.w; }
+    const amp = (1 + BEYE_SPREAD_BOOST * (total > 0 ? 1 - onAxis / total : 0)) / n;
+    if (this.projActive) {
+      const dies = beads.map(scaledDies);
+      if (!this.proj) this.proj = new BEyeProjection();
+      this.proj.request({
+        key: `${beyeKey(opt, dies)}|${Math.round(opt.fieldTan * 1000)}`,
+        fieldTan: opt.fieldTan,
+        radius: opt.radius,
+        blur: opt.blur,
+        stretch: opt.stretch,
+        images: opt.images.map((im) => ({ x: im.x, y: im.y, w: im.w * amp, bead: im.bead })),
+        dies,
+      });
+    }
+
+    // Haze beams on the strongest images, from the lens they leave through.
+    const gain = this.beamGain(s.beamAngle, g, 0.75, { share: 1 / n });
+    // One beam per spot: images on top of each other (lenses centred) share a cone, which
+    // already shows all of them through the projection.
+    const ranked = [];
+    for (const r of opt.images
+      .map((im) => ({ im, level: im.w * beads[im.bead].intensity }))
+      .filter((x) => x.level > 0.002)
+      .sort((a, b) => b.level - a.level)) {
+      if (this.projActive && ranked.some((o) => Math.hypot(o.im.x - r.im.x, o.im.y - r.im.y) < opt.radius * 0.5)) continue;
+      ranked.push(r);
+    }
+    const c = Math.cos(rot); const sn = Math.sin(rot);
+    this.pool.forEach((beam, i) => {
+      const r = ranked[i];
+      if (!r) { beam.set(s.color, 0, 10); return; }
+      const { im } = r;
+      const p = beads[im.bead];
+      const lens = this.lenses[im.lens];
+      beam.mesh.position.x = lens.x * c + lens.z * sn;
+      beam.mesh.position.z = -lens.x * sn + lens.z * c;
+      beam.aim(im.x, im.y);
+      if (this.projActive) {
+        // The texture holds the level (w × intensity / n): the beam only scales it back.
+        beam.setMap(this.proj.texture, opt.fieldTan);
+        const coneTan = opt.radius * (1 + opt.stretch * Math.hypot(im.x, im.y)) * 1.15;
+        // Beam.set spreads the level over the cone: the petal's length is not extra light.
+        beam.set(p.color, (gain / amp) * (coneTan / (opt.radius * 1.15)), THREE.MathUtils.radToDeg(Math.atan(coneTan)) * 2);
+      } else {
+        beam.setMap(null);
+        beam.set(p.color, p.intensity * im.w * gain, this.shape.beam, undefined, this.shape.field);
+      }
+    });
+    this._lightState = { color: s.color, intensity: s.intensity, beamAngle: s.beamAngle };
+    this.setMapped(false);
+  }
+
+  /** Called by the gobo light manager: with the projection the light is white (colours in the map). */
+  setMapped(on) {
+    if (!this.light || !this._lightState || !this.optics) return;
+    const L = this._lightState;
+    const coneDeg = Math.min(150, THREE.MathUtils.radToDeg(Math.atan(this.optics.fieldTan)) * 2);
+    if (on) {
+      this.updateLight(WHITE, 1, coneDeg, 150, L.beamAngle);
+      this.light.angle = Math.min(Math.PI / 2.2, Math.atan(this.optics.fieldTan));
+    } else {
+      this.updateLight(L.color, L.intensity, coneDeg, 150, L.beamAngle);
+    }
+  }
+
+  dispose() {
+    if (this.ctx.goboLights) this.ctx.goboLights.unregister(this);
+    if (this.proj) this.proj.dispose();
+    super.dispose();
   }
 }
 

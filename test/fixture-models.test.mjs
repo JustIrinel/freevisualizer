@@ -172,3 +172,51 @@ test('QLC+ files of the same fixtures get the same look (beamZ Panther 60, Intim
   assert.equal(load('Chauvet-Intimidator-Spot-255-IRC.qxf').style, 'spot');
   assert.equal(load('Chauvet-Intimidator-Spot-255-IRC.qxf').model, undefined);
 });
+
+test('B-Eye: fixed beads, turning lens plate, haze beams on the images, projection when mapped', async () => {
+  const { computeState, createRuntime } = await import('../public/js/fixture-state.js');
+  // The B-Eye is in DJ Matei's rig v1.1 (SoundSwitch project).
+  const rig = ssPlacement(parseSoundSwitchVenues(fs.readFileSync(new URL('./ss/rig-v1.1.bin', import.meta.url))), { trussY: 3.35, trussZ: -9, trussHalf: 3.4, roomHalfWidth: 13, backZ: -10 });
+  const p = normalizeProfile(JSON.parse(JSON.stringify(rig.profiles.find((x) => x.name.startsWith('870-1')))));
+  const model = build(p);
+  assert.equal(model.lenses.length, 7);
+  assert.equal(model.pool.length, 12);
+  const stateOf = (values) => {
+    const dmx = new Uint8Array(512);
+    for (const [ch, v] of Object.entries(values)) dmx[ch - 1] = v;
+    return computeState(p, dmx, 1, createRuntime(), 0.05, 0);
+  };
+  const g = { haze: 0.5 };
+  // Lenses centred: 7 images on the axis, every beam straight ahead.
+  model.update(stateOf({ 8: 255, 10: 255, 13: 255 }), g, 0.05);
+  assert.equal(model.optics.images.length, 7);
+  assert.equal(model.pool.filter((b) => b.mesh.visible).length, 7);
+  assert.ok(model.light.intensity > 0);
+  assert.equal(model.projActive, false, 'no projection without the gobo light manager');
+  // Lens plate at 30° (index 127 = 360°): the outer beads split, more beams, the plate turns.
+  model.update(stateOf({ 8: 255, 10: 255, 7: Math.round(127 / 12) }), g, 0.05);
+  assert.ok(Math.abs(model.lensPlate.rotation.y - Math.PI / 6) < 0.03);
+  assert.equal(model.pool.filter((b) => b.mesh.visible).length, 12);
+  // Lens glow: bead 1 alone (red) shines through its own lens centred, through two lenses at 30°.
+  const glowing = () => model.lenses.filter((l) => (l.mat.emissive || l.mat.color).r > 0.2).length;
+  model.update(stateOf({ 8: 255, 22: 255 }), g, 0.05);
+  assert.equal(glowing(), 1);
+  model.update(stateOf({ 8: 255, 22: 255, 7: Math.round(127 / 12) }), g, 0.05);
+  assert.equal(glowing(), 2);
+  // With the manager: the light takes the projection and turns white (colours are in the map).
+  const registered = [];
+  const mctx = { ...ctx, goboLights: { register: (m) => registered.push(m), unregister() {} } };
+  const fixture = { id: 'fx2', name: 'b', profileId: p.id, universe: 1, address: 1, position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0 } };
+  const mapped = createFixtureModel(fixture, { ...p, model: undefined }, mctx);
+  assert.equal(registered[0], mapped);
+  mapped.update(stateOf({ 8: 255, 10: 255, 22: 255 }), g, 0.05);
+  assert.ok(mapped.projActive && mapped.proj);
+  assert.equal(mapped.proj.layout.images.length, 7);
+  assert.equal(mapped.proj.layout.dies.length, 7);
+  mapped.setMapped(true);
+  assert.deepEqual([mapped.light.color.r, mapped.light.color.g, mapped.light.color.b], [1, 1, 1]);
+  mapped.setMapped(false);
+  assert.ok(mapped.light.color.g < 0.1, 'unmapped: the plain light keeps the beads\' colour');
+  mapped.dispose();
+  model.dispose();
+});

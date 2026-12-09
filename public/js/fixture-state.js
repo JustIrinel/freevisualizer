@@ -5,6 +5,8 @@ const ADDITIVE = {
   red: [1, 0, 0], green: [0, 1, 0], blue: [0, 0, 1], white: [1, 1, 1],
   warmWhite: [1, 0.78, 0.5], coldWhite: [0.85, 0.92, 1], amber: [1, 0.6, 0], uv: [0.35, 0, 1], lime: [0.6, 1, 0],
 };
+/** Dies of a B-Eye bead's RGBW chip, in the order its lens projects them (fixtures3d / gobos). */
+const DIE_TYPES = ['red', 'green', 'blue', 'white'];
 const SUBTRACTIVE = { cyan: 0, magenta: 1, yellow: 2 };
 const COLOR_TYPES = new Set([...Object.keys(ADDITIVE), ...Object.keys(SUBTRACTIVE)]);
 
@@ -324,6 +326,8 @@ export function computeState(profile, dmx, address, rt, dt, time, opts = {}) {
     const addMaster = profile.pixelsAddMaster || 0;
     const fg = addMaster ? additiveRgb(m, read) : null;
     const independent = new Set(profile.independentPixels || []);
+    const beye = profile.style === 'beye';
+    const beads = addMaster || c.pixels.length;
     state.pixels = c.pixels.map((p, i) => {
       const own = independent.has(i);
       const hasColor = Object.keys(p.colors).length > 0;
@@ -346,6 +350,15 @@ export function computeState(profile, dmx, address, rt, dt, time, opts = {}) {
         color: pn.level > 0 ? pn.color : mix.additive ? [0, 0, 0] : c.defaultColor,
         intensity: Math.max(0, Math.min(1, lvl * dim * pShutter)),
       };
+      // B-Eye: level of each die of the bead's RGBW chip (its lens projects them side by side).
+      if (beye && i < beads) {
+        const f = dim * pShutter;
+        out.dies = DIE_TYPES.map((t) => {
+          const bead = p.colors[t] != null ? read(p.colors[t]) / 255 : 0;
+          const fore = addMaster && m.colors[t] != null ? read(m.colors[t]) / 255 : 0;
+          return Math.min(1, bead + fore) * f;
+        });
+      }
       // RGB + warm white heads (LED retros): the 3D model lights the RGB ring and the
       // warm "filament" separately.
       if (p.colors.warmWhite != null && (p.colors.red != null || p.colors.green != null || p.colors.blue != null)) {
